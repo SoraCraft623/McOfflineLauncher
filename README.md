@@ -1,31 +1,38 @@
 # McOfflineLauncher
 
-一款基于 **C# (.NET 10) + 原生 WPF** 开发的现代、简洁、纯离线 **Minecraft Java 版**本地启动器。  
-不联网下载、不做正版验证，只扫描本地已有文件并启动游戏，可打包为自包含单文件 `.exe` 绿色运行。
+一款基于 **C# (.NET 10) + 原生 WPF** 开发的现代、简洁的 **Minecraft Java 版离线本地启动器**。  
+不做微软正版认证、不下载游戏本体核心，专注于本地版本扫描启动、可视化 Mod/资源/光影管理，并可选接入 **Modrinth API v2** 与 **ModDex API v2** 聚合搜索与智能下载，可打包为自包含单文件 `.exe` 绿色运行。
 
 ## 功能特性
 
-- **现代原生深色界面**
-  - 使用 .NET 10 原生 WPF 深色主题（`ThemeMode="Dark"`）搭配深色圆角卡片与扁平按钮，零第三方 UI 依赖。
-  - 可折叠的实时日志面板，支持异步读取 stdout/stderr（UTF-8 优先并兼容旧版系统编码）、批量刷新、行数限制、一键复制、退出码提示，以及**一键打开 `latest.log` 与定位最新崩溃报告**。
+- **现代原生深色界面与直观主页**
+  - 使用 .NET 10 原生 WPF 深色主题（`ThemeMode="Dark"`）搭配深色圆角卡片与分段胶囊导航，零第三方 UI 依赖。
+  - **启动概览卡**：顶部一眼呈现当前游戏版本、加载器（Fabric / NeoForge / Forge / Quilt / 原版）、离线玩家、Java 状态、内存与 GC 策略及隔离模式，附带 `管理 Mod` / `打开目录` 快捷入口。
+  - **实时日志与控制台输入框**：可折叠实时日志面板支持异步 UTF-8/兼容编码输出、批量刷新、一键复制、`latest.log` 与最新崩溃报告定位；底部自带终端同款输入框（支持 `↑`/`↓` 历史记录、向运行中游戏写入 `stdin`，以及 `help` / `status` / `uptime` / `stop` / `restart` / `clear` 本地指令）。
   - 内置专属高清多分辨率程序图标。
-- **自动环境扫描**
-  - **Java 扫描与自动选择**：自动搜索 `JAVA_HOME`、`PATH`、`Program Files`（Java / Eclipse Adoptium / Zulu / Microsoft）与 `.minecraft\runtime`，显示路径、版本和位数，支持“随版本自动选择 Java”（切换游戏版本时自动匹配对应 64 位 Java），也支持手动选择或浏览指定。
-  - **版本扫描**：按 `versions/<名>/<名>.json` 识别版本（不强制要求同名 `.jar`），兼容原版、Fabric、Forge、NeoForge，并自动读取（含 `inheritsFrom` 继承）所需 Java 版本，在所选 Java 不匹配时提醒。
+- **自动环境扫描与加速启动**
+  - **Java 扫描与自动选择**：自动搜索 `JAVA_HOME`、`PATH`、`Program Files`（Java / Eclipse Adoptium / Zulu / Microsoft）与 `.minecraft\runtime`，支持“随版本自动选择 Java”，也支持手动选择或浏览指定。
+  - **版本与加载器识别**：按 `versions/<名>/<名>.json` 识别版本（兼容官方、Fabric、Forge、NeoForge、Quilt、PCL2 / HMCL `patches` 与 `inheritsFrom`），自动识别所需 Java 主版本、MC 版本号与加载器类型。
+  - **`.natives.stamp` 原生库指纹缓存**：首次解压后记录源 `.jar` 指纹与每个 `.dll` 文件清单大小，二次启动零磁盘写入秒跳过重复解压；文件缺失、损坏或版本变动时自动重解。
 - **完整的本地启动参数解析**
   - 标准离线 UUID（UTF-8 `OfflinePlayer:<昵称>` MD5 + UUID v3 / RFC 4122 变体，严格按字节序转换）。
   - 完整支持 `inheritsFrom` 递归合并（含循环与缺失父版本检测）、`rules` 条件求值、`libraries` 去重与 Maven 路径推导、x64 原生库（`natives`）安全解压（防路径穿越、防占用崩溃）、旧版 `virtual`/`map_to_resources` 资源处理。
   - 使用 `ProcessStartInfo.ArgumentList` 安全传参，缺失核心 jar、库或资源索引时列出具体缺失文件并中止启动。
-- **Mod / 资源包 / 光影包管理**
-  - 内置独立“Mod / 资源 / 光影”管理面板，自动随当前所选版本与版本隔离状态切换目录（`mods` / `resourcepacks` / `shaderpacks`）。
-  - 自动读取 Mod 元数据（Fabric `fabric.mod.json`、Forge/NeoForge `mods.toml`、`mcmod.info`）与资源包 `pack.mcmeta` 说明。
-  - 支持一键启用/禁用（安全重命名 `.disabled`）、搜索筛选、按钮多选或直接拖拽添加、安全删除与一键打开目录。
-- **多离线账户快捷切换与启动配置**
+- **在线资源聚合搜索与智能下载（可选 · 合规公共 API）**
+  - **并发聚合秒开（Mod）**：同时并发请求 [Modrinth API v2](https://api.modrinth.com/v2) 与 [ModDex API v2](https://moddex.gg/api/v2)（均免 API Key），Modrinth 毫秒级先渲染，后台自动去重补充 CurseForge 源并标注来源徽章；切换分类瞬间清空防串台。
+  - **中文搜索与中文副标题**：内置 200+ 高频 Mod / 光影包 / 资源包 / 题材词中英对照词典（如搜“钠”、“机械动力”、“小地图”、“补全光影”、“鲜活动画”等自动映射英文搜索），并在项目标题旁展示中文副标题，支持外部 JSON 词典扩展。
+  - **智能版本适配与前置依赖补全**：自动同步当前选中游戏版本的 MC 版本与加载器，在版本列表置顶高亮 **`★ 推荐`** 版本；下载 Mod 时自动检测必需前置依赖（支持传递依赖并按本地 `mods/` 内 Mod ID 去重），缺失时一键连同前置批量下载。
+  - **资源包与光影包**：直连 Modrinth 官方 API v2，一键下载 `.zip` 至当前版本的 `resourcepacks/` 或 `shaderpacks/` 目录，与「本地管理」页一一对应。
+  - 所有直链下载均采用 `.part` 原子写入与 **SHA-1 完整性校验**，自动标注本地已安装状态；CurseForge 独占源提供一键跳转官方网页下载。
+- **可视化本地管理（Mod / 资源包 / 光影包）**
+  - 自动读取 `.jar` 内真实图标（`fabric.mod.json` `icon` / `mods.toml` `logoFile`）与资源包 `pack.png`、版本号、加载器徽章及简介；启用项以翠绿状态条高亮，禁用项直观变暗。
+  - 支持实时搜索、`全部 / 已启用 / 已禁用` 状态筛选、`全部启用 / 全部禁用` 批量排查、按钮多选或直接拖拽添加、安全删除与一键打开目录。
+  - **可选 Mod 批量更新与忽略管理**：进入 Mod 列表时后台通过 Modrinth 官方 `/v2/version_files/update` 哈希接口检测支持当前版本的最新版；有新版时在「删除」前按需显示 **`更新`** 与 **`忽略`** 按钮（更新后保留原启禁用状态并校验 SHA-1），忽略的项收纳在列表底部可折叠的 **`已忽略的更新`** 下拉框中可随时恢复；无新版且无忽略项时界面保持极简，仅显示 `删除`。
+- **多离线账户、内存优化与实验性选项**
   - 离线昵称框支持直接输入与下拉展开切换，自动记录最近使用过的 **5 个离线名称**（含当前昵称）并实时预览对应离线 UUID。
-  - 根据物理内存自适应上限的 `-Xmx` 滑块（步进 512MB）。
-  - 内置 **内存优化（GC 回收策略）** 预设：支持自动推荐（Java 21+ 分代 ZGC / Java 25+ 紧凑对象头 + 字符串去重，Java 8–20 经典 G1GC 调优）、手动切换 G1GC / ZGC 或关闭。
-  - 支持版本隔离（`versions/<版本>` 作为独立运行目录）与 `javaw.exe` / `java.exe` 切换。
-  - **进阶启动设置**：支持自定义额外 JVM 参数（支持引号分词）、自定义游戏窗口分辨率（`--width`/`--height`）、启动游戏后自动最小化启动器（异常退出时自动还原并展开日志）、**使用高性能显卡（优先独立显卡）**，以及**启动前内存优化（安全释放后台闲置工作集内存）**。
+  - 根据物理内存自适应上限的 `-Xmx` 滑块（步进 512MB）与 **内存优化（GC 回收策略）** 预设（自动推荐 Java 21+ 分代 ZGC / Java 25+ 紧凑对象头，Java 8–20 经典 G1GC）。
+  - **进阶启动设置**：自定义额外 JVM 参数、自定义窗口分辨率（`--width`/`--height`）、启动后自动最小化、**高性能显卡优先**、**启动前内存优化**。
+  - **实验性选项（LAB）**：支持独立 **`以试玩模式启动`** 按钮（附加官方 `--demo` 参数，不影响正常配置），以及可选 **`允许边界之地（Far Lands）`** 开关（注入 `-DMC_DEBUG_ENABLED=true -DMC_DEBUG_ENABLE_FARLANDS=true`，适用于 MC 26.3+）。
   - **跨区域/非系统盘中文路径兼容**：在非中文 Windows 代码页（如 `Cp1252`）下自动依次通过 NTFS 8.3 短路径、NTFS 目录联接（Junction）与纯 ASCII 临时镜像兜底，避免 Java 命令行与 Fabric `Knot` 加载中文路径时出现 `???` 报错。
   - 纯外置配置：配置仅保存在 exe 同目录下的 `launcher_config.json`（不向 `%APPDATA%` 写入隐藏存档，删掉该文件即可重置），单实例防重复启动。
 

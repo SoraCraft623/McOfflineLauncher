@@ -80,11 +80,16 @@ public sealed class VersionScanner
                 summary.RequiredJavaMajor = resolved.RequiredJavaMajor;
                 summary.IsJavaMajorDefaulted = resolved.IsJavaMajorDefaulted;
                 summary.Type = resolved.Type;
+                summary.GameVersion = resolved.DetectedGameVersion;
+                summary.ModLoader = resolved.DetectedModLoader;
             }
             catch (Exception ex)
             {
                 summary.RequiredJavaMajor = raw.JavaVersion?.MajorVersion ?? 8;
                 summary.IsJavaMajorDefaulted = raw.JavaVersion?.MajorVersion is null;
+                summary.GameVersion = VersionResolver.TryExtractMcVersionToken(raw.InheritsFrom)
+                    ?? VersionResolver.TryExtractMcVersionToken(raw.Id)
+                    ?? VersionResolver.TryExtractMcVersionToken(versionName);
                 summary.ParseWarning = ex.Message;
             }
 

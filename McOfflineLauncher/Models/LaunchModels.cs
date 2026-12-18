@@ -14,6 +14,8 @@ public sealed class LaunchRequest
     public int WindowWidth { get; set; } = 1280;
     public int WindowHeight { get; set; } = 720;
     public bool VersionIsolation { get; set; }
+    public bool DemoMode { get; set; }
+    public bool EnableFarLands { get; set; }
     public string LauncherName { get; set; } = "McOfflineLauncher";
     public string LauncherVersion { get; set; } = "1.0.0";
 }

@@ -37,8 +37,14 @@ public sealed class ContentManagerServiceTests : IDisposable
         string modsDir = Path.Combine(_tempRoot, "mods");
         Directory.CreateDirectory(modsDir);
 
-        CreateZip(Path.Combine(modsDir, "sodium-0.6.jar"), ("fabric.mod.json", """{"id":"sodium","name":"Sodium","version":"0.6.5"}"""));
-        CreateZip(Path.Combine(modsDir, "jei-15.jar.disabled"), ("META-INF/mods.toml", "displayName=\"Just Enough Items\"\nversion=\"15.2.0\""));
+        CreateZip(
+            Path.Combine(modsDir, "sodium-0.6.jar"),
+            ("fabric.mod.json", """{"id":"sodium","name":"Sodium","version":"0.6.5","description":"Fast rendering engine","icon":"assets/sodium/icon.png"}"""),
+            ("assets/sodium/icon.png", "PNGDATA"));
+        CreateZip(
+            Path.Combine(modsDir, "jei-15.jar.disabled"),
+            ("META-INF/mods.toml", "displayName=\"Just Enough Items\"\nversion=\"15.2.0\"\ndescription='''View items and recipes'''\nlogoFile=\"jei.png\""),
+            ("jei.png", "JEIPNG"));
         File.WriteAllText(Path.Combine(modsDir, "readme.txt"), "ignore me");
 
         var items = _service.Scan(modsDir, ContentCategory.Mods);
@@ -49,11 +55,18 @@ public sealed class ContentManagerServiceTests : IDisposable
         Assert.True(enabledMod.IsEnabled);
         Assert.Equal("Sodium", enabledMod.DisplayName);
         Assert.Equal("0.6.5", enabledMod.Version);
+        Assert.Equal("Fabric", enabledMod.LoaderTag);
+        Assert.Equal("Fast rendering engine", enabledMod.Description);
+        Assert.NotNull(enabledMod.IconBytes);
+        Assert.True(enabledMod.IconBytes!.Length > 0);
 
         var disabledMod = items.Single(i => i.FileName == "jei-15.jar.disabled");
         Assert.False(disabledMod.IsEnabled);
         Assert.Equal("Just Enough Items", disabledMod.DisplayName);
         Assert.Equal("15.2.0", disabledMod.Version);
+        Assert.Equal("Forge", disabledMod.LoaderTag);
+        Assert.Equal("View items and recipes", disabledMod.Description);
+        Assert.NotNull(disabledMod.IconBytes);
     }
 
     [Fact]

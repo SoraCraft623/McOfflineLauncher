@@ -17,6 +17,12 @@ public sealed class VersionManifestJson
     [JsonPropertyName("jar")]
     public string? Jar { get; set; }
 
+    [JsonPropertyName("clientVersion")]
+    public string? ClientVersion { get; set; }
+
+    [JsonPropertyName("patches")]
+    public List<VersionPatchJson>? Patches { get; set; }
+
     [JsonPropertyName("mainClass")]
     public string? MainClass { get; set; }
 
@@ -162,12 +168,23 @@ public sealed class OsVersionRangeJson
     public string? Max { get; set; }
 }
 
+public sealed class VersionPatchJson
+{
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+
+    [JsonPropertyName("version")]
+    public string? Version { get; set; }
+}
+
 public sealed class ResolvedVersion
 {
     public string VersionName { get; set; } = string.Empty;
     public string Id { get; set; } = string.Empty;
     public string Type { get; set; } = "release";
     public string? JarField { get; set; }
+    public string? DetectedGameVersion { get; set; }
+    public string? DetectedModLoader { get; set; }
     public string MainClass { get; set; } = string.Empty;
     public string? MinecraftArguments { get; set; }
     public List<JsonElement> JvmArguments { get; set; } = [];

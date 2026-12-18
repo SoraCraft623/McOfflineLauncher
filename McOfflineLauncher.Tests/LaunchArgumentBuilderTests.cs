@@ -309,5 +309,79 @@ public sealed class LaunchArgumentBuilderTests : IDisposable
         int heightIdx = plan.Arguments.IndexOf("--height");
         Assert.True(widthIdx >= 0 && plan.Arguments[widthIdx + 1] == "1600");
         Assert.True(heightIdx >= 0 && plan.Arguments[heightIdx + 1] == "900");
+        Assert.DoesNotContain("--demo", plan.Arguments);
+    }
+
+    [Fact]
+    public void Build_DemoMode_AppendsOfficialDemoArgument()
+    {
+        CreateFile(@"versions\1.21\1.21.jar");
+        CreateFile(@"assets\indexes\1.21.json", """{ "objects": {} }""");
+        CreateFile(@"versions\1.21\1.21.json", """
+        {
+          "id": "1.21",
+          "mainClass": "net.minecraft.client.main.Main",
+          "assets": "1.21",
+          "arguments": {
+            "jvm": ["-cp", "${classpath}"],
+            "game": ["--username", "${auth_player_name}", "--version", "${version_name}"]
+          },
+          "libraries": []
+        }
+        """);
+
+        var builder = new LaunchArgumentBuilder();
+        var plan = builder.Build(new LaunchRequest
+        {
+            MinecraftDirectory = _tempMcDir,
+            VersionName = "1.21",
+            PlayerName = "Steve",
+            MemoryMb = 2048,
+            DemoMode = true,
+            Java = new JavaInfo { JavaExePath = @"C:\Java21\bin\java.exe", MajorVersion = 21, Is64Bit = true }
+        }, Win10X64);
+
+        Assert.Empty(plan.MissingFiles);
+        Assert.Contains("--demo", plan.Arguments);
+        Assert.DoesNotContain("-DMC_DEBUG_ENABLED=true", plan.Arguments);
+        Assert.DoesNotContain("-DMC_DEBUG_ENABLE_FARLANDS=true", plan.Arguments);
+    }
+
+    [Fact]
+    public void Build_EnableFarLands_InjectsOfficialDebugJvmFlagsBeforeMainClass()
+    {
+        CreateFile(@"versions\26.3\26.3.jar");
+        CreateFile(@"assets\indexes\26.3.json", """{ "objects": {} }""");
+        CreateFile(@"versions\26.3\26.3.json", """
+        {
+          "id": "26.3",
+          "mainClass": "net.minecraft.client.main.Main",
+          "assets": "26.3",
+          "arguments": {
+            "jvm": ["-cp", "${classpath}"],
+            "game": ["--username", "${auth_player_name}", "--version", "${version_name}"]
+          },
+          "libraries": []
+        }
+        """);
+
+        var builder = new LaunchArgumentBuilder();
+        var plan = builder.Build(new LaunchRequest
+        {
+            MinecraftDirectory = _tempMcDir,
+            VersionName = "26.3",
+            PlayerName = "Steve",
+            MemoryMb = 2048,
+            EnableFarLands = true,
+            Java = new JavaInfo { JavaExePath = @"C:\Java21\bin\java.exe", MajorVersion = 21, Is64Bit = true }
+        }, Win10X64);
+
+        Assert.Empty(plan.MissingFiles);
+        int mainIdx = plan.Arguments.IndexOf("net.minecraft.client.main.Main");
+        int debugIdx = plan.Arguments.IndexOf("-DMC_DEBUG_ENABLED=true");
+        int farLandsIdx = plan.Arguments.IndexOf("-DMC_DEBUG_ENABLE_FARLANDS=true");
+
+        Assert.True(debugIdx >= 0 && debugIdx < mainIdx);
+        Assert.True(farLandsIdx >= 0 && farLandsIdx < mainIdx);
     }
 }

@@ -163,6 +163,19 @@ public sealed partial class LaunchArgumentBuilder
             jvmArgs.AddRange(SplitCommandLineArgs(request.CustomJvmArguments));
         }
 
+        if (request.EnableFarLands)
+        {
+            if (!jvmArgs.Any(a => a.StartsWith("-DMC_DEBUG_ENABLED", StringComparison.Ordinal)))
+            {
+                jvmArgs.Add("-DMC_DEBUG_ENABLED=true");
+            }
+
+            if (!jvmArgs.Any(a => a.StartsWith("-DMC_DEBUG_ENABLE_FARLANDS", StringComparison.Ordinal)))
+            {
+                jvmArgs.Add("-DMC_DEBUG_ENABLE_FARLANDS=true");
+            }
+        }
+
         if (resolved.HasModernArguments && resolved.JvmArguments.Count > 0)
         {
             var parsedJvm = ParseModernArguments(resolved.JvmArguments, osContext);
@@ -233,6 +246,11 @@ public sealed partial class LaunchArgumentBuilder
                 plan.Arguments.Add("--height");
                 plan.Arguments.Add(request.WindowHeight.ToString());
             }
+        }
+
+        if (request.DemoMode && !rawGameArgs.Contains("--demo", StringComparer.OrdinalIgnoreCase))
+        {
+            plan.Arguments.Add("--demo");
         }
 
         return plan;

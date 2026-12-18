@@ -20,4 +20,6 @@ public sealed class LauncherConfig
     public bool OptimizeMemoryBeforeLaunch { get; set; }
     public bool VersionIsolation { get; set; }
     public bool UseJavaw { get; set; } = true;
+    public bool EnableFarLands { get; set; }
+    public List<string> IgnoredModUpdates { get; set; } = [];
 }

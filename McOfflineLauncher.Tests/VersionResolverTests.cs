@@ -64,6 +64,8 @@ public sealed class VersionResolverTests : IDisposable
         var resolved = resolver.Resolve(_tempMcDir, "1.20.4-fabric");
 
         Assert.Equal("net.fabricmc.loader.impl.launch.knot.KnotClient", resolved.MainClass);
+        Assert.Equal("1.20.4", resolved.DetectedGameVersion);
+        Assert.Equal("fabric", resolved.DetectedModLoader);
         Assert.Equal(17, resolved.RequiredJavaMajor);
         Assert.False(resolved.IsJavaMajorDefaulted);
         Assert.Equal(["1.20.4-fabric", "1.20.4"], resolved.InheritanceChain);
@@ -129,5 +131,29 @@ public sealed class VersionResolverTests : IDisposable
         var resolver = new VersionResolver();
         var ex = Assert.Throws<VersionResolutionException>(() => resolver.Resolve(_tempMcDir, "child"));
         Assert.Contains("nonexistent-parent", ex.Message);
+    }
+
+    [Fact]
+    public void Resolve_DetectsGameVersionAndLoaderFromPatchesAndLibraries()
+    {
+        WriteVersionJson("1.21.4-PCL-NeoForge", """
+        {
+          "id": "1.21.4-PCL-NeoForge",
+          "mainClass": "cpw.mods.bootstraplauncher.BootstrapLauncher",
+          "patches": [
+            { "id": "game", "version": "1.21.4" },
+            { "id": "neoforge", "version": "21.4.80" }
+          ],
+          "libraries": [
+            { "name": "net.neoforged:neoforge:21.4.80" }
+          ]
+        }
+        """);
+
+        var resolver = new VersionResolver();
+        var resolved = resolver.Resolve(_tempMcDir, "1.21.4-PCL-NeoForge");
+
+        Assert.Equal("1.21.4", resolved.DetectedGameVersion);
+        Assert.Equal("neoforge", resolved.DetectedModLoader);
     }
 }

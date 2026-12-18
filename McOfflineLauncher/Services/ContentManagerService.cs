@@ -21,6 +21,163 @@ public sealed partial class ContentManagerService
     [GeneratedRegex(@"^\s*version\s*=\s*""([^""]+)""", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex TomlVersionRegex();
 
+    [GeneratedRegex(@"^\s*modId\s*=\s*""([^""]+)""", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex TomlModIdRegex();
+
+    [GeneratedRegex(@"^\s*logoFile\s*=\s*""([^""]+)""", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex TomlLogoFileRegex();
+
+    [GeneratedRegex(@"^\s*description\s*=\s*(?:'''([\s\S]*?)'''|""""""([\s\S]*?)""""""|""([^""\r\n]+)"")", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex TomlDescriptionRegex();
+
+    /// <summary>
+    /// Collects normalized mod IDs (from fabric.mod.json / mods.toml / mcmod.info) and filenames
+    /// for all enabled mods in <paramref name="modsDirectory"/> so dependency resolution can detect
+    /// already-installed dependencies reliably even when filenames differ across versions.
+    /// </summary>
+    public static HashSet<string> CollectInstalledModIdentifiers(string? modsDirectory)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(modsDirectory) || !Directory.Exists(modsDirectory))
+        {
+            return ids;
+        }
+
+        try
+        {
+            foreach (string filePath in Directory.EnumerateFiles(modsDirectory, "*.jar"))
+            {
+                string fileName = Path.GetFileName(filePath);
+                ids.Add(fileName);
+                ids.Add(NormalizeToken(Path.GetFileNameWithoutExtension(fileName)));
+
+                try
+                {
+                    using var zip = ZipFile.OpenRead(filePath);
+
+                    // 1. Fabric / Quilt: fabric.mod.json or quilt.mod.json
+                    var fabricEntry = zip.GetEntry("fabric.mod.json");
+                    if (fabricEntry is not null && fabricEntry.Length < 512 * 1024)
+                    {
+                        using var doc = JsonDocument.Parse(ReadEntryText(fabricEntry), new JsonDocumentOptions
+                        {
+                            CommentHandling = JsonCommentHandling.Skip,
+                            AllowTrailingCommas = true
+                        });
+                        var root = doc.RootElement;
+                        AddJsonStringIfPresent(root, "id", ids);
+                        AddJsonStringIfPresent(root, "name", ids);
+                        if (root.TryGetProperty("provides", out var providesProp) && providesProp.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var elem in providesProp.EnumerateArray())
+                            {
+                                if (elem.ValueKind == JsonValueKind.String)
+                                {
+                                    AddNormalizedIdentifier(elem.GetString(), ids);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+
+                    // 2. NeoForge / Forge 1.13+: META-INF/neoforge.mods.toml or META-INF/mods.toml
+                    var tomlEntry = zip.GetEntry("META-INF/neoforge.mods.toml") ?? zip.GetEntry("META-INF/mods.toml");
+                    if (tomlEntry is not null && tomlEntry.Length < 256 * 1024)
+                    {
+                        string toml = ReadEntryText(tomlEntry);
+                        foreach (Match m in TomlModIdRegex().Matches(toml))
+                        {
+                            AddNormalizedIdentifier(m.Groups[1].Value, ids);
+                        }
+                        foreach (Match m in TomlDisplayNameRegex().Matches(toml))
+                        {
+                            AddNormalizedIdentifier(m.Groups[1].Value, ids);
+                        }
+                        continue;
+                    }
+
+                    // 3. Legacy Forge: mcmod.info
+                    var mcmodEntry = zip.GetEntry("mcmod.info");
+                    if (mcmodEntry is not null && mcmodEntry.Length < 256 * 1024)
+                    {
+                        using var doc = JsonDocument.Parse(ReadEntryText(mcmodEntry), new JsonDocumentOptions
+                        {
+                            CommentHandling = JsonCommentHandling.Skip,
+                            AllowTrailingCommas = true
+                        });
+                        JsonElement arr = doc.RootElement;
+                        if (arr.ValueKind == JsonValueKind.Object && arr.TryGetProperty("modList", out var listProp))
+                        {
+                            arr = listProp;
+                        }
+                        if (arr.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var mod in arr.EnumerateArray())
+                            {
+                                if (mod.ValueKind == JsonValueKind.Object)
+                                {
+                                    AddJsonStringIfPresent(mod, "modid", ids);
+                                    AddJsonStringIfPresent(mod, "name", ids);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore unreadable jar archives
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return ids;
+    }
+
+    internal static string NormalizeToken(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder(raw.Length);
+        foreach (char c in raw)
+        {
+            if (char.IsLetterOrDigit(c))
+            {
+                sb.Append(char.ToLowerInvariant(c));
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static void AddJsonStringIfPresent(JsonElement obj, string propName, HashSet<string> ids)
+    {
+        if (obj.TryGetProperty(propName, out var prop) && prop.ValueKind == JsonValueKind.String)
+        {
+            AddNormalizedIdentifier(prop.GetString(), ids);
+        }
+    }
+
+    private static void AddNormalizedIdentifier(string? value, HashSet<string> ids)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return;
+        }
+
+        string trimmed = value.Trim();
+        ids.Add(trimmed);
+        string norm = NormalizeToken(trimmed);
+        if (norm.Length >= 3)
+        {
+            ids.Add(norm);
+        }
+    }
+
     public static string GetGameDirectory(string minecraftDirectory, string? versionName, bool versionIsolation)
     {
         if (string.IsNullOrWhiteSpace(minecraftDirectory))
@@ -143,6 +300,20 @@ public sealed partial class ContentManagerService
                             try
                             {
                                 item.Description = ParsePackMcmetaDescription(File.ReadAllText(mcmeta));
+                            }
+                            catch { }
+                        }
+
+                        string packPng = Path.Combine(dirPath, "pack.png");
+                        if (File.Exists(packPng))
+                        {
+                            try
+                            {
+                                var info = new FileInfo(packPng);
+                                if (info.Length is > 0 and <= 512 * 1024)
+                                {
+                                    item.IconBytes = File.ReadAllBytes(packPng);
+                                }
                             }
                             catch { }
                         }
@@ -303,10 +474,11 @@ public sealed partial class ContentManagerService
             using var zip = ZipFile.OpenRead(archivePath);
             if (category == ContentCategory.Mods)
             {
-                // 1. Fabric: fabric.mod.json
+                // 1. Fabric / Quilt: fabric.mod.json
                 var fabricEntry = zip.GetEntry("fabric.mod.json");
                 if (fabricEntry is not null && fabricEntry.Length < 512 * 1024)
                 {
+                    item.LoaderTag = zip.GetEntry("quilt.mod.json") is not null ? "Quilt" : "Fabric";
                     string json = ReadEntryText(fabricEntry);
                     using var doc = JsonDocument.Parse(json, new JsonDocumentOptions
                     {
@@ -330,13 +502,43 @@ public sealed partial class ContentManagerService
                             item.Version = ver;
                         }
                     }
+                    if (root.TryGetProperty("description", out var descProp) && descProp.ValueKind == JsonValueKind.String)
+                    {
+                        item.Description = CleanSingleLineDescription(descProp.GetString());
+                    }
+                    if (root.TryGetProperty("icon", out var iconProp))
+                    {
+                        string? iconPath = null;
+                        if (iconProp.ValueKind == JsonValueKind.String)
+                        {
+                            iconPath = iconProp.GetString();
+                        }
+                        else if (iconProp.ValueKind == JsonValueKind.Object)
+                        {
+                            foreach (var prop in iconProp.EnumerateObject())
+                            {
+                                if (prop.Value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(prop.Value.GetString()))
+                                {
+                                    iconPath = prop.Value.GetString();
+                                    if (prop.Name is "64" or "128")
+                                    {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        item.IconBytes = TryReadZipEntryBytes(zip, iconPath);
+                    }
                     return;
                 }
 
                 // 2. NeoForge / Forge 1.13+: META-INF/neoforge.mods.toml or META-INF/mods.toml
-                var tomlEntry = zip.GetEntry("META-INF/neoforge.mods.toml") ?? zip.GetEntry("META-INF/mods.toml");
+                var neoEntry = zip.GetEntry("META-INF/neoforge.mods.toml");
+                var tomlEntry = neoEntry ?? zip.GetEntry("META-INF/mods.toml");
                 if (tomlEntry is not null && tomlEntry.Length < 256 * 1024)
                 {
+                    item.LoaderTag = neoEntry is not null ? "NeoForge" : "Forge";
                     string toml = ReadEntryText(tomlEntry);
                     var nameMatch = TomlDisplayNameRegex().Match(toml);
                     if (nameMatch.Success && !string.IsNullOrWhiteSpace(nameMatch.Groups[1].Value))
@@ -353,6 +555,21 @@ public sealed partial class ContentManagerService
                             item.Version = ver;
                         }
                     }
+
+                    var descMatch = TomlDescriptionRegex().Match(toml);
+                    if (descMatch.Success)
+                    {
+                        string rawDesc = descMatch.Groups[1].Success ? descMatch.Groups[1].Value
+                            : descMatch.Groups[2].Success ? descMatch.Groups[2].Value
+                            : descMatch.Groups[3].Value;
+                        item.Description = CleanSingleLineDescription(rawDesc);
+                    }
+
+                    var logoMatch = TomlLogoFileRegex().Match(toml);
+                    if (logoMatch.Success)
+                    {
+                        item.IconBytes = TryReadZipEntryBytes(zip, logoMatch.Groups[1].Value);
+                    }
                     return;
                 }
 
@@ -360,6 +577,7 @@ public sealed partial class ContentManagerService
                 var mcmodEntry = zip.GetEntry("mcmod.info");
                 if (mcmodEntry is not null && mcmodEntry.Length < 256 * 1024)
                 {
+                    item.LoaderTag = "Forge";
                     string json = ReadEntryText(mcmodEntry);
                     using var doc = JsonDocument.Parse(json, new JsonDocumentOptions
                     {
@@ -397,6 +615,14 @@ public sealed partial class ContentManagerService
                                 item.Version = ver;
                             }
                         }
+                        if (firstMod.TryGetProperty("description", out var dProp) && dProp.ValueKind == JsonValueKind.String)
+                        {
+                            item.Description = CleanSingleLineDescription(dProp.GetString());
+                        }
+                        if (firstMod.TryGetProperty("logoFile", out var lProp) && lProp.ValueKind == JsonValueKind.String)
+                        {
+                            item.IconBytes = TryReadZipEntryBytes(zip, lProp.GetString());
+                        }
                     }
                 }
             }
@@ -407,12 +633,67 @@ public sealed partial class ContentManagerService
                 {
                     item.Description = ParsePackMcmetaDescription(ReadEntryText(mcmetaEntry));
                 }
+
+                item.IconBytes = TryReadZipEntryBytes(zip, "pack.png");
             }
         }
         catch
         {
             // Keep filename fallback if archive metadata cannot be read
         }
+    }
+
+    private static byte[]? TryReadZipEntryBytes(ZipArchive zip, string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath))
+        {
+            return null;
+        }
+
+        string normalized = rawPath.Trim().Replace('\\', '/').TrimStart('/');
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return null;
+        }
+
+        var entry = zip.GetEntry(normalized)
+            ?? zip.Entries.FirstOrDefault(e => string.Equals(e.FullName, normalized, StringComparison.OrdinalIgnoreCase));
+        if (entry is null || entry.Length is <= 0 or > 512 * 1024)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var stream = entry.Open();
+            using var ms = new MemoryStream((int)entry.Length);
+            stream.CopyTo(ms);
+            return ms.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string CleanSingleLineDescription(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        string cleaned = MinecraftColorCodeRegex().Replace(raw, string.Empty)
+            .Replace('\r', ' ')
+            .Replace('\n', ' ')
+            .Trim();
+
+        while (cleaned.Contains("  ", StringComparison.Ordinal))
+        {
+            cleaned = cleaned.Replace("  ", " ", StringComparison.Ordinal);
+        }
+
+        return cleaned.Length > 100 ? cleaned[..100] + "..." : cleaned;
     }
 
     internal static string ParsePackMcmetaDescription(string json)

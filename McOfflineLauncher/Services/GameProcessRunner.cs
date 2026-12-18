@@ -10,6 +10,7 @@ public sealed class GameProcessRunner
 {
     private readonly object _syncRoot = new();
     private Process? _currentProcess;
+    private DateTimeOffset? _startedAtUtc;
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private const uint CpAcp = 0;
@@ -54,6 +55,28 @@ public sealed class GameProcessRunner
         }
     }
 
+    public DateTimeOffset? StartedAtUtc
+    {
+        get
+        {
+            lock (_syncRoot)
+            {
+                return _currentProcess is not null && !_currentProcess.HasExited
+                    ? _startedAtUtc
+                    : null;
+            }
+        }
+    }
+
+    public TimeSpan? Uptime
+    {
+        get
+        {
+            var start = StartedAtUtc;
+            return start.HasValue ? DateTimeOffset.UtcNow - start.Value : null;
+        }
+    }
+
     public event Action<string>? LogReceived;
     public event Action<int>? ProcessExited;
 
@@ -74,6 +97,8 @@ public sealed class GameProcessRunner
             FileName = plan.ExecutablePath,
             WorkingDirectory = plan.WorkingDirectory,
             UseShellExecute = false,
+            RedirectStandardInput = true,
+            StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = useJavaw
@@ -111,6 +136,7 @@ public sealed class GameProcessRunner
             }
 
             _currentProcess = process;
+            _startedAtUtc = DateTimeOffset.UtcNow;
         }
 
         var stdoutTask = Task.Run(() => ReadStreamLinesAsync(process.StandardOutput.BaseStream, isError: false));
@@ -136,6 +162,7 @@ public sealed class GameProcessRunner
                     if (ReferenceEquals(_currentProcess, process))
                     {
                         _currentProcess = null;
+                        _startedAtUtc = null;
                     }
                 }
 
@@ -172,6 +199,36 @@ public sealed class GameProcessRunner
         }
 
         return false;
+    }
+
+    public async Task<bool> TrySendInputAsync(string line)
+    {
+        Process? proc;
+        lock (_syncRoot)
+        {
+            proc = _currentProcess;
+        }
+
+        if (proc is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (proc.HasExited)
+            {
+                return false;
+            }
+
+            await proc.StandardInput.WriteLineAsync(line);
+            await proc.StandardInput.FlushAsync();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private async Task ReadStreamLinesAsync(Stream stream, bool isError)

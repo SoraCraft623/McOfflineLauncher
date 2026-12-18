@@ -1,16 +1,51 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using McOfflineLauncher.Models;
 
 namespace McOfflineLauncher.Services;
 
+public sealed record NativesExtractResult(
+    bool SkippedFromCache,
+    int DllCount,
+    List<string> Warnings);
+
 public static class NativesExtractor
 {
+    public const string StampFileName = ".natives.stamp";
+
     private static readonly string[] DisallowedArchSegments = ["x86", "arm64", "aarch64", "linux", "macos", "osx"];
+
+    private sealed class NativesStamp
+    {
+        [JsonPropertyName("fingerprint")]
+        public string Fingerprint { get; set; } = string.Empty;
+
+        [JsonPropertyName("files")]
+        public List<NativesStampFile> Files { get; set; } = [];
+    }
+
+    private sealed class NativesStampFile
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = string.Empty;
+
+        [JsonPropertyName("size")]
+        public long Size { get; set; }
+    }
 
     public static List<string> ExtractAll(
         IEnumerable<NativeLibraryItem> nativeJars,
+        string nativesDirectory) =>
+        ExtractAllWithResult(nativeJars, nativesDirectory).Warnings;
+
+    public static NativesExtractResult ExtractAllWithResult(
+        IEnumerable<NativeLibraryItem> nativeJars,
         string nativesDirectory)
     {
+        var jarList = nativeJars.ToList();
         var warnings = new List<string>();
         Directory.CreateDirectory(nativesDirectory);
 
@@ -18,15 +53,31 @@ public static class NativesExtractor
         string fullNativesDirWithSep = fullNativesDir.EndsWith(Path.DirectorySeparatorChar)
             ? fullNativesDir
             : fullNativesDir + Path.DirectorySeparatorChar;
+        string stampPath = Path.Combine(fullNativesDir, StampFileName);
+
+        // Fast path: verify .natives.stamp fingerprint + every extracted DLL still exists with exact size
+        string? fingerprint = TryComputeFingerprint(jarList);
+        if (!string.IsNullOrEmpty(fingerprint) &&
+            TryValidateCacheHit(stampPath, fullNativesDir, fingerprint, out int cachedDllCount))
+        {
+            return new NativesExtractResult(SkippedFromCache: true, DllCount: cachedDllCount, Warnings: warnings);
+        }
+
+        // Invalidate stale stamp before extracting so interrupted runs never produce false cache hits
+        TryDeleteFile(stampPath);
 
         // Best-effort cleanup of stale .dll files; ignore locked files instead of crashing
         CleanupOldNatives(fullNativesDir, warnings);
 
-        foreach (var item in nativeJars)
+        var extractedDlls = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        bool hadFailure = false;
+
+        foreach (var item in jarList)
         {
             if (!File.Exists(item.JarPath))
             {
                 warnings.Add($"未找到原生库文件，已跳过解压：{item.JarPath}");
+                hadFailure = true;
                 continue;
             }
 
@@ -78,20 +129,159 @@ public static class NativesExtractor
                         using var src = entry.Open();
                         using var dst = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.Read);
                         src.CopyTo(dst);
+                        extractedDlls[targetFileName] = dst.Length;
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
                         warnings.Add($"原生库文件可能被占用，无法覆盖（已跳过）：{targetPath} ({ex.Message})");
+                        hadFailure = true;
                     }
                 }
             }
             catch (Exception ex)
             {
                 warnings.Add($"解压原生库失败：{item.JarPath} ({ex.Message})");
+                hadFailure = true;
             }
         }
 
-        return warnings;
+        // Write .natives.stamp only when extraction completed cleanly without any I/O failure
+        if (!hadFailure && !string.IsNullOrEmpty(fingerprint))
+        {
+            TryWriteStamp(stampPath, fingerprint, extractedDlls);
+        }
+
+        return new NativesExtractResult(SkippedFromCache: false, DllCount: extractedDlls.Count, Warnings: warnings);
+    }
+
+    private static string? TryComputeFingerprint(IReadOnlyList<NativeLibraryItem> nativeJars)
+    {
+        var sb = new StringBuilder(512);
+        sb.AppendLine("v1");
+
+        var ordered = nativeJars
+            .OrderBy(j => Path.GetFullPath(j.JarPath), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var item in ordered)
+        {
+            if (string.IsNullOrWhiteSpace(item.JarPath) || !File.Exists(item.JarPath))
+            {
+                return null;
+            }
+
+            try
+            {
+                var info = new FileInfo(item.JarPath);
+                string fullPath = Path.GetFullPath(item.JarPath).ToLowerInvariant();
+                string excludes = item.ExcludePrefixes is { Count: > 0 }
+                    ? string.Join(",", item.ExcludePrefixes.OrderBy(e => e, StringComparer.OrdinalIgnoreCase))
+                    : string.Empty;
+                sb.Append(fullPath)
+                  .Append('|')
+                  .Append(info.Length)
+                  .Append('|')
+                  .Append(info.LastWriteTimeUtc.Ticks)
+                  .Append('|')
+                  .AppendLine(excludes);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private static bool TryValidateCacheHit(
+        string stampPath,
+        string fullNativesDir,
+        string expectedFingerprint,
+        out int dllCount)
+    {
+        dllCount = 0;
+        if (!File.Exists(stampPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            string json = File.ReadAllText(stampPath, Encoding.UTF8);
+            var stamp = JsonSerializer.Deserialize<NativesStamp>(json);
+            if (stamp is null ||
+                !string.Equals(stamp.Fingerprint, expectedFingerprint, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            foreach (var file in stamp.Files)
+            {
+                if (string.IsNullOrWhiteSpace(file.Name))
+                {
+                    return false;
+                }
+
+                string path = Path.Combine(fullNativesDir, Path.GetFileName(file.Name));
+                if (!File.Exists(path))
+                {
+                    return false;
+                }
+
+                var info = new FileInfo(path);
+                if (info.Length != file.Size)
+                {
+                    return false;
+                }
+            }
+
+            dllCount = stamp.Files.Count;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void TryWriteStamp(string stampPath, string fingerprint, Dictionary<string, long> extractedDlls)
+    {
+        try
+        {
+            var stamp = new NativesStamp
+            {
+                Fingerprint = fingerprint,
+                Files = extractedDlls
+                    .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(kv => new NativesStampFile { Name = kv.Key, Size = kv.Value })
+                    .ToList()
+            };
+
+            string json = JsonSerializer.Serialize(stamp, new JsonSerializerOptions { WriteIndented = true });
+            string tempPath = stampPath + ".tmp";
+            File.WriteAllText(tempPath, json, Encoding.UTF8);
+            File.Move(tempPath, stampPath, overwrite: true);
+        }
+        catch
+        {
+            // Non-fatal: cache write failure does not affect game launch
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+        }
     }
 
     private static void CleanupOldNatives(string fullNativesDir, List<string> warnings)

@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Minecraft 离线启动器"
         Icon="/Assets/app.ico"
-        Width="820"
-        Height="760"
-        MinWidth="700"
-        MinHeight="600"
+        Width="880"
+        Height="770"
+        MinWidth="740"
+        MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource AppBgBrush}"
         Foreground="{StaticResource TextPrimaryBrush}"
@@ -51,22 +51,32 @@
                     <Button x:Name="NavLaunchButton"
                             Content="启动游戏"
                             Height="30"
-                            Padding="16,0"
+                            Padding="14,0"
                             FontSize="12.5"
                             FontWeight="SemiBold"
                             BorderThickness="0"
                             Style="{StaticResource FlatButtonStyle}"
                             Click="NavLaunchButton_Click"/>
                     <Button x:Name="NavContentButton"
-                            Content="Mod / 资源 / 光影"
+                            Content="本地管理"
                             Height="30"
-                            Padding="16,0"
+                            Padding="14,0"
                             FontSize="12.5"
                             FontWeight="SemiBold"
                             BorderThickness="0"
                             Margin="4,0,0,0"
                             Style="{StaticResource FlatButtonStyle}"
                             Click="NavContentButton_Click"/>
+                    <Button x:Name="NavModDexButton"
+                            Content="在线下载"
+                            Height="30"
+                            Padding="14,0"
+                            FontSize="12.5"
+                            FontWeight="SemiBold"
+                            BorderThickness="0"
+                            Margin="4,0,0,0"
+                            Style="{StaticResource FlatButtonStyle}"
+                            Click="NavModDexButton_Click"/>
                 </StackPanel>
             </Border>
 
@@ -91,14 +101,208 @@
                       VerticalScrollBarVisibility="Auto"
                       Padding="0,0,4,0">
             <StackPanel>
-                <!-- Card 1: Paths & Runtime -->
-                <Border Style="{StaticResource CardStyle}">
-                    <StackPanel>
-                        <TextBlock Text="游戏目录与运行环境" Style="{StaticResource SectionTitleStyle}"/>
+                <!-- Hero Overview Card: Active Launch Profile at a Glance -->
+                <Border Background="#151D1B"
+                        BorderBrush="#253E34"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="14,12"
+                        Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                        <!-- .minecraft directory -->
+                        <!-- Player Initial Tile -->
+                        <Border Grid.Column="0"
+                                Width="44"
+                                Height="44"
+                                CornerRadius="10"
+                                Background="#16A34A"
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Center">
+                            <TextBlock x:Name="LaunchHeroAvatarText"
+                                       Text="S"
+                                       FontSize="19"
+                                       FontWeight="Bold"
+                                       Foreground="White"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+                        </Border>
+
+                        <!-- Active Version + Live Environment Pills -->
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="LaunchHeroVersionText"
+                                           Text="未选择游戏版本"
+                                           FontSize="15"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"/>
+                                <Border x:Name="LaunchHeroLoaderPill"
+                                        Background="#231E38"
+                                        CornerRadius="4"
+                                        Padding="6,1.5"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed">
+                                    <TextBlock x:Name="LaunchHeroLoaderText"
+                                               Text="Fabric"
+                                               FontSize="10.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#C4B5FD"/>
+                                </Border>
+                            </StackPanel>
+
+                            <WrapPanel Margin="0,5,0,0">
+                                <Border Background="#1B222C" CornerRadius="4" Padding="7,2" Margin="0,0,6,0">
+                                    <TextBlock x:Name="LaunchHeroPlayerText"
+                                               Text="玩家：Steve"
+                                               FontSize="11"
+                                               Foreground="#D1D5DB"/>
+                                </Border>
+                                <Border x:Name="LaunchHeroJavaPill" Background="#172A20" CornerRadius="4" Padding="7,2" Margin="0,0,6,0">
+                                    <TextBlock x:Name="LaunchHeroJavaText"
+                                               Text="Java 未检测"
+                                               FontSize="11"
+                                               Foreground="#86EFAC"/>
+                                </Border>
+                                <Border Background="#17253D" CornerRadius="4" Padding="7,2" Margin="0,0,6,0">
+                                    <TextBlock x:Name="LaunchHeroMemText"
+                                               Text="2048 MB"
+                                               FontSize="11"
+                                               Foreground="#93C5FD"/>
+                                </Border>
+                                <Border Background="#1B222C" CornerRadius="4" Padding="7,2">
+                                    <TextBlock x:Name="LaunchHeroScopeText"
+                                               Text="共享目录"
+                                               FontSize="11"
+                                               Foreground="#9CA3AF"/>
+                                </Border>
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <!-- Quick Shortcuts -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="管理 Mod"
+                                    Height="30"
+                                    Padding="11,0"
+                                    FontSize="12"
+                                    Margin="0,0,6,0"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Click="LaunchQuickModsButton_Click"/>
+                            <Button Content="打开目录"
+                                    Height="30"
+                                    Padding="11,0"
+                                    FontSize="12"
+                                    ToolTip="打开当前版本的游戏目录"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Click="LaunchQuickOpenDirButton_Click"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Card 1: Quick Launch Setup (2-Column Grid) -->
+                <Border Style="{StaticResource CardStyle}" Padding="14,12" Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.05*"/>
+                            <ColumnDefinition Width="18"/>
+                            <ColumnDefinition Width="1*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Game Version & Offline Player -->
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="游戏版本" Style="{StaticResource FieldLabelStyle}"/>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="VersionComboBox"
+                                          Grid.Column="0"
+                                          Height="34"
+                                          VerticalContentAlignment="Center"
+                                          Margin="0,0,6,0"
+                                          DisplayMemberPath="DisplayName"
+                                          SelectionChanged="VersionComboBox_SelectionChanged"/>
+                                <Button Grid.Column="1"
+                                        Content="刷新"
+                                        Height="34"
+                                        Padding="11,0"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="RefreshVersionsButton_Click"/>
+                            </Grid>
+
+                            <TextBlock Text="离线昵称（可下拉切换最近 5 个）" Style="{StaticResource FieldLabelStyle}"/>
+                            <ComboBox x:Name="PlayerNameComboBox"
+                                      Height="34"
+                                      IsEditable="True"
+                                      IsTextSearchEnabled="False"
+                                      VerticalContentAlignment="Center"
+                                      TextBoxBase.TextChanged="PlayerNameComboBox_TextChanged"
+                                      SelectionChanged="PlayerNameComboBox_SelectionChanged"
+                                      LostFocus="PlayerNameComboBox_LostFocus"
+                                      KeyDown="PlayerNameComboBox_KeyDown"/>
+                            <TextBlock x:Name="UuidPreviewText"
+                                       FontFamily="Consolas"
+                                       FontSize="10.5"
+                                       Foreground="#6B7280"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="2,4,0,0"/>
+                        </StackPanel>
+
+                        <!-- Right: Memory Allocation & GC Optimization -->
+                        <StackPanel Grid.Column="2">
+                            <Grid Margin="0,0,0,4">
+                                <TextBlock Text="最大内存（-Xmx）" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
+                                <TextBlock x:Name="MemoryValueText"
+                                           HorizontalAlignment="Right"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#34D399"
+                                           Text="2048 MB"/>
+                            </Grid>
+                            <Slider x:Name="MemorySlider"
+                                    Minimum="512"
+                                    Maximum="8192"
+                                    Value="2048"
+                                    TickFrequency="512"
+                                    SmallChange="512"
+                                    LargeChange="1024"
+                                    IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center"
+                                    Margin="0,5,0,2"
+                                    ValueChanged="MemorySlider_ValueChanged"/>
+                            <TextBlock x:Name="TotalRamHintText"
+                                       FontSize="10.5"
+                                       Foreground="#6B7280"
+                                       HorizontalAlignment="Right"
+                                       Margin="0,0,0,8"/>
+
+                            <TextBlock Text="内存优化（GC 回收策略）" Style="{StaticResource FieldLabelStyle}"/>
+                            <ComboBox x:Name="MemoryOptComboBox"
+                                      Height="34"
+                                      VerticalContentAlignment="Center"
+                                      DisplayMemberPath="DisplayName"
+                                      SelectionChanged="MemoryOptComboBox_SelectionChanged"/>
+                            <TextBlock x:Name="MemoryOptHintText"
+                                       FontSize="10.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="2,4,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Card 2: Directories & Runtime -->
+                <Border Style="{StaticResource CardStyle}" Padding="14,12" Margin="0,0,0,10">
+                    <StackPanel>
                         <TextBlock Text=".minecraft 目录" Style="{StaticResource FieldLabelStyle}"/>
-                        <Grid Margin="0,0,0,12">
+                        <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
@@ -107,7 +311,7 @@
                                      Grid.Column="0"
                                      Height="34"
                                      VerticalContentAlignment="Center"
-                                     Margin="0,0,8,0"
+                                     Margin="0,0,6,0"
                                      LostFocus="McDirTextBox_LostFocus"
                                      KeyDown="McDirTextBox_KeyDown"/>
                             <Button Grid.Column="1"
@@ -116,27 +320,6 @@
                                     Click="BrowseMcDirButton_Click"/>
                         </Grid>
 
-                        <!-- Version selection -->
-                        <TextBlock Text="游戏版本" Style="{StaticResource FieldLabelStyle}"/>
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="VersionComboBox"
-                                      Grid.Column="0"
-                                      Height="34"
-                                      VerticalContentAlignment="Center"
-                                      Margin="0,0,8,0"
-                                      DisplayMemberPath="DisplayName"
-                                      SelectionChanged="VersionComboBox_SelectionChanged"/>
-                            <Button Grid.Column="1"
-                                    Content="刷新版本"
-                                    Style="{StaticResource FlatButtonStyle}"
-                                    Click="RefreshVersionsButton_Click"/>
-                        </Grid>
-
-                        <!-- Java selection -->
                         <Grid Margin="0,0,0,4">
                             <TextBlock Text="Java 运行环境" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
                             <CheckBox x:Name="AutoSelectJavaCheckBox"
@@ -149,7 +332,7 @@
                                       Checked="AutoSelectJavaCheckBox_Changed"
                                       Unchecked="AutoSelectJavaCheckBox_Changed"/>
                         </Grid>
-                        <Grid Margin="0,0,0,6">
+                        <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
@@ -159,14 +342,14 @@
                                       Grid.Column="0"
                                       Height="34"
                                       VerticalContentAlignment="Center"
-                                      Margin="0,0,8,0"
+                                      Margin="0,0,6,0"
                                       DisplayMemberPath="DisplayName"
                                       SelectionChanged="JavaComboBox_SelectionChanged"/>
                             <Button x:Name="ScanJavaButton"
                                     Grid.Column="1"
                                     Content="自动扫描"
                                     Style="{StaticResource FlatButtonStyle}"
-                                    Margin="0,0,8,0"
+                                    Margin="0,0,6,0"
                                     Click="ScanJavaButton_Click"/>
                             <Button Grid.Column="2"
                                     Content="手动浏览"
@@ -174,104 +357,12 @@
                                     Click="BrowseJavaButton_Click"/>
                         </Grid>
 
-                        <!-- Java mismatch / warning banner -->
-                        <Border x:Name="JavaWarningBanner"
-                                Background="{StaticResource WarningBgBrush}"
-                                BorderBrush="{StaticResource WarningBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="10,7"
-                                Margin="0,6,0,0"
-                                Visibility="Collapsed">
-                            <TextBlock x:Name="JavaWarningText"
-                                       Foreground="{StaticResource WarningTextBrush}"
-                                       FontSize="12"
-                                       TextWrapping="Wrap"/>
-                        </Border>
-                    </StackPanel>
-                </Border>
-
-                <!-- Card 2: Player & Launch Settings -->
-                <Border Style="{StaticResource CardStyle}">
-                    <StackPanel>
-                        <TextBlock Text="玩家与启动参数" Style="{StaticResource SectionTitleStyle}"/>
-
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="18"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <!-- Offline Username (editable dropdown remembering up to 5 recent names) -->
-                            <StackPanel Grid.Column="0">
-                                <TextBlock Text="离线昵称（可下拉切换最近 5 个）" Style="{StaticResource FieldLabelStyle}"/>
-                                <ComboBox x:Name="PlayerNameComboBox"
-                                          Height="34"
-                                          IsEditable="True"
-                                          IsTextSearchEnabled="False"
-                                          VerticalContentAlignment="Center"
-                                          TextBoxBase.TextChanged="PlayerNameComboBox_TextChanged"
-                                          SelectionChanged="PlayerNameComboBox_SelectionChanged"
-                                          LostFocus="PlayerNameComboBox_LostFocus"
-                                          KeyDown="PlayerNameComboBox_KeyDown"/>
-                                <TextBlock x:Name="UuidPreviewText"
-                                           FontFamily="Consolas"
-                                           FontSize="11"
-                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                           Margin="2,4,0,0"/>
-                            </StackPanel>
-
-                            <!-- Memory Slider -->
-                            <StackPanel Grid.Column="2">
-                                <Grid Margin="0,0,0,4">
-                                    <TextBlock Text="最大内存（-Xmx）" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
-                                    <TextBlock x:Name="MemoryValueText"
-                                               HorizontalAlignment="Right"
-                                               FontSize="12.5"
-                                               FontWeight="SemiBold"
-                                               Foreground="#34D399"
-                                               Text="2048 MB"/>
-                                </Grid>
-                                <Slider x:Name="MemorySlider"
-                                        Minimum="512"
-                                        Maximum="8192"
-                                        Value="2048"
-                                        TickFrequency="512"
-                                        SmallChange="512"
-                                        LargeChange="1024"
-                                        IsSnapToTickEnabled="True"
-                                        VerticalAlignment="Center"
-                                        Margin="0,6,0,2"
-                                        ValueChanged="MemorySlider_ValueChanged"/>
-                                <TextBlock x:Name="TotalRamHintText"
-                                           FontSize="11"
-                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                           HorizontalAlignment="Right"/>
-                            </StackPanel>
-                        </Grid>
-
-                        <!-- Memory Optimization (GC) Preset -->
-                        <StackPanel Margin="0,0,0,12">
-                            <TextBlock Text="内存优化（GC 回收策略）" Style="{StaticResource FieldLabelStyle}"/>
-                            <ComboBox x:Name="MemoryOptComboBox"
-                                      Height="34"
-                                      VerticalContentAlignment="Center"
-                                      DisplayMemberPath="DisplayName"
-                                      SelectionChanged="MemoryOptComboBox_SelectionChanged"/>
-                            <TextBlock x:Name="MemoryOptHintText"
-                                       FontSize="11.5"
-                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                       TextWrapping="Wrap"
-                                       Margin="2,5,0,0"/>
-                        </StackPanel>
-
-                        <!-- Toggles Row -->
+                        <!-- Isolation & Process Mode Bar -->
                         <Border Background="#15181E"
                                 BorderBrush="#262B35"
                                 BorderThickness="1"
                                 CornerRadius="8"
-                                Padding="12,10">
+                                Padding="12,8">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -281,14 +372,14 @@
                                 <CheckBox x:Name="IsolationCheckBox"
                                           Grid.Column="0"
                                           Style="{StaticResource ToggleSwitchStyle}"
-                                          Content="开启版本隔离（versions/&lt;版本&gt; 作为独立运行目录）"
+                                          Content="开启版本隔离（独立 saves / mods 目录）"
                                           Checked="SettingControl_Changed"
                                           Unchecked="SettingControl_Changed"/>
 
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                                    <TextBlock Text="进程模式："
+                                    <TextBlock Text="进程："
                                                Foreground="{StaticResource TextSecondaryBrush}"
-                                               FontSize="12.5"
+                                               FontSize="12"
                                                VerticalAlignment="Center"
                                                Margin="0,0,6,0"/>
                                     <RadioButton x:Name="UseJavawRadio"
@@ -307,189 +398,404 @@
                             </Grid>
                         </Border>
 
-                        <!-- Collapsible Advanced Launch Settings -->
-                        <Border Background="#15181E"
-                                BorderBrush="#262B35"
+                        <!-- Java mismatch / warning banner -->
+                        <Border x:Name="JavaWarningBanner"
+                                Background="{StaticResource WarningBgBrush}"
+                                BorderBrush="{StaticResource WarningBorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="8"
-                                Padding="12,8"
-                                Margin="0,10,0,0">
-                            <Expander x:Name="AdvancedExpander"
-                                      IsExpanded="False"
-                                      Foreground="{StaticResource TextPrimaryBrush}">
-                                <Expander.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="进阶设置（JVM 参数 / 分辨率 / 显卡与启动优化）"
-                                                   FontSize="12.5"
-                                                   FontWeight="SemiBold"
-                                                   VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="AdvancedSummaryText"
-                                                   FontSize="11.5"
-                                                   Foreground="#34D399"
-                                                   VerticalAlignment="Center"
-                                                   Margin="8,0,0,0"/>
-                                    </StackPanel>
-                                </Expander.Header>
+                                Padding="10,7"
+                                Margin="0,8,0,0"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="JavaWarningText"
+                                       Foreground="{StaticResource WarningTextBrush}"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"/>
+                        </Border>
+                    </StackPanel>
+                </Border>
 
-                                <StackPanel Margin="0,10,0,2">
-                                    <!-- Custom JVM Arguments -->
-                                    <TextBlock Text="自定义额外 JVM 参数（空格分隔，支持双引号）" Style="{StaticResource FieldLabelStyle}"/>
-                                    <TextBox x:Name="CustomJvmArgsTextBox"
-                                             Height="32"
-                                             VerticalContentAlignment="Center"
-                                             FontFamily="Consolas, Microsoft YaHei UI"
-                                             FontSize="12"
-                                             Margin="0,0,0,10"
-                                             ToolTip="例如：-XX:+AlwaysPreTouch -Djava.net.preferIPv4Stack=true"
-                                             TextChanged="AdvancedSetting_Changed"/>
+                <!-- Card 3: Collapsible Advanced, Experimental & Live Log -->
+                <Border Style="{StaticResource CardStyle}" Padding="12,10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <!-- 1. Advanced Settings -->
+                        <Expander x:Name="AdvancedExpander"
+                                  IsExpanded="False"
+                                  Foreground="{StaticResource TextPrimaryBrush}">
+                            <Expander.Header>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="进阶设置"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Text="JVM 参数 / 分辨率 / 显卡与启动优化"
+                                               FontSize="11.5"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="8,0,0,0"/>
+                                    <TextBlock x:Name="AdvancedSummaryText"
+                                               FontSize="11.5"
+                                               Foreground="#34D399"
+                                               VerticalAlignment="Center"
+                                               Margin="8,0,0,0"/>
+                                </StackPanel>
+                            </Expander.Header>
 
-                                    <!-- Custom Resolution + Minimize on Launch -->
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,10,0,4">
+                                <TextBlock Text="自定义额外 JVM 参数（空格分隔，支持双引号）" Style="{StaticResource FieldLabelStyle}"/>
+                                <TextBox x:Name="CustomJvmArgsTextBox"
+                                         Height="32"
+                                         VerticalContentAlignment="Center"
+                                         FontFamily="Consolas, Microsoft YaHei UI"
+                                         FontSize="12"
+                                         Margin="0,0,0,10"
+                                         ToolTip="例如：-XX:+AlwaysPreTouch -Djava.net.preferIPv4Stack=true"
+                                         TextChanged="AdvancedSetting_Changed"/>
 
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <CheckBox x:Name="CustomResolutionCheckBox"
-                                                      Style="{StaticResource ToggleSwitchStyle}"
-                                                      FontSize="12.5"
-                                                      Content="自定义窗口分辨率"
-                                                      Checked="AdvancedSetting_Changed"
-                                                      Unchecked="AdvancedSetting_Changed"/>
-                                            <TextBox x:Name="WindowWidthTextBox"
-                                                     Width="68"
-                                                     Height="30"
-                                                     Margin="10,0,4,0"
-                                                     VerticalContentAlignment="Center"
-                                                     HorizontalContentAlignment="Center"
-                                                     Text="1280"
-                                                     ToolTip="窗口宽度（--width）"
-                                                     TextChanged="AdvancedSetting_Changed"/>
-                                            <TextBlock Text="×"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                                       Margin="2,0"/>
-                                            <TextBox x:Name="WindowHeightTextBox"
-                                                     Width="68"
-                                                     Height="30"
-                                                     Margin="4,0,0,0"
-                                                     VerticalContentAlignment="Center"
-                                                     HorizontalContentAlignment="Center"
-                                                     Text="720"
-                                                     ToolTip="窗口高度（--height）"
-                                                     TextChanged="AdvancedSetting_Changed"/>
-                                        </StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
 
-                                        <CheckBox x:Name="MinimizeOnLaunchCheckBox"
-                                                  Grid.Column="1"
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <CheckBox x:Name="CustomResolutionCheckBox"
                                                   Style="{StaticResource ToggleSwitchStyle}"
                                                   FontSize="12.5"
-                                                  Content="启动后最小化启动器"
-                                                  VerticalAlignment="Center"
-                                                  Margin="12,0,0,0"
+                                                  Content="自定义窗口分辨率"
                                                   Checked="AdvancedSetting_Changed"
                                                   Unchecked="AdvancedSetting_Changed"/>
-                                    </Grid>
+                                        <TextBox x:Name="WindowWidthTextBox"
+                                                 Width="68"
+                                                 Height="30"
+                                                 Margin="10,0,4,0"
+                                                 VerticalContentAlignment="Center"
+                                                 HorizontalContentAlignment="Center"
+                                                 Text="1280"
+                                                 ToolTip="窗口宽度（--width）"
+                                                 TextChanged="AdvancedSetting_Changed"/>
+                                        <TextBlock Text="×"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   Margin="2,0"/>
+                                        <TextBox x:Name="WindowHeightTextBox"
+                                                 Width="68"
+                                                 Height="30"
+                                                 Margin="4,0,0,0"
+                                                 VerticalContentAlignment="Center"
+                                                 HorizontalContentAlignment="Center"
+                                                 Text="720"
+                                                 ToolTip="窗口高度（--height）"
+                                                 TextChanged="AdvancedSetting_Changed"/>
+                                    </StackPanel>
 
-                                    <!-- High-Performance GPU + Pre-Launch Memory Optimization -->
+                                    <CheckBox x:Name="MinimizeOnLaunchCheckBox"
+                                              Grid.Column="1"
+                                              Style="{StaticResource ToggleSwitchStyle}"
+                                              FontSize="12.5"
+                                              Content="启动后最小化启动器"
+                                              VerticalAlignment="Center"
+                                              Margin="12,0,0,0"
+                                              Checked="AdvancedSetting_Changed"
+                                              Unchecked="AdvancedSetting_Changed"/>
+                                </Grid>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <CheckBox x:Name="PreferHighPerfGpuCheckBox"
+                                              Grid.Column="0"
+                                              Style="{StaticResource ToggleSwitchStyle}"
+                                              FontSize="12.5"
+                                              Content="使用高性能显卡（优先独立显卡运行）"
+                                              ToolTip="自动为当前 Java 配置 Windows 高性能图形偏好（双显卡笔记本优先调用独显，无需管理员权限）"
+                                              VerticalAlignment="Center"
+                                              Checked="AdvancedSetting_Changed"
+                                              Unchecked="AdvancedSetting_Changed"/>
+
+                                    <CheckBox x:Name="PreLaunchMemOptCheckBox"
+                                              Grid.Column="1"
+                                              Style="{StaticResource ToggleSwitchStyle}"
+                                              FontSize="12.5"
+                                              Content="启动前内存优化（释放后台闲置内存）"
+                                              ToolTip="启动游戏前自动整理后台程序未使用的工作集内存，腾出更多可用物理内存（不会关闭任何软件）"
+                                              VerticalAlignment="Center"
+                                              Margin="12,0,0,0"
+                                              Checked="AdvancedSetting_Changed"
+                                              Unchecked="AdvancedSetting_Changed"/>
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+
+                        <Border Height="1" Background="#252A34" Margin="0,8"/>
+
+                        <!-- 2. Experimental Options -->
+                        <Expander x:Name="ExperimentalExpander"
+                                  IsExpanded="False"
+                                  Foreground="{StaticResource TextPrimaryBrush}">
+                            <Expander.Header>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="实验性选项"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center"/>
+                                    <Border Background="#231E38"
+                                            CornerRadius="4"
+                                            Padding="6,1"
+                                            Margin="8,0,0,0"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="LAB"
+                                                   FontSize="10"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#C4B5FD"/>
+                                    </Border>
+                                    <TextBlock x:Name="ExperimentalSummaryText"
+                                               FontSize="11.5"
+                                               Foreground="#C4B5FD"
+                                               VerticalAlignment="Center"
+                                               Margin="8,0,0,0"/>
+                                </StackPanel>
+                            </Expander.Header>
+
+                            <Border Background="#15181E"
+                                    BorderBrush="#252A34"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12,10"
+                                    Margin="0,8,0,2">
+                                <StackPanel>
+                                    <!-- Experimental 1: Demo Mode Independent Launch -->
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
 
-                                        <CheckBox x:Name="PreferHighPerfGpuCheckBox"
-                                                  Grid.Column="0"
-                                                  Style="{StaticResource ToggleSwitchStyle}"
-                                                  FontSize="12.5"
-                                                  Content="使用高性能显卡（优先独立显卡运行）"
-                                                  ToolTip="自动为当前 Java 配置 Windows 高性能图形偏好（双显卡笔记本优先调用独显，无需管理员权限）"
-                                                  VerticalAlignment="Center"
-                                                  Checked="AdvancedSetting_Changed"
-                                                  Unchecked="AdvancedSetting_Changed"/>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="试玩模式启动（--demo）"
+                                                       FontSize="12.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="仅本次以 Minecraft 官方试玩模式启动当前版本，不会修改正常启动配置"
+                                                       FontSize="11.5"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,2,0,0"/>
+                                        </StackPanel>
 
-                                        <CheckBox x:Name="PreLaunchMemOptCheckBox"
+                                        <Button x:Name="LaunchDemoButton"
+                                                Grid.Column="1"
+                                                Content="以试玩模式启动"
+                                                Height="32"
+                                                Padding="14,0"
+                                                FontSize="12"
+                                                FontWeight="SemiBold"
+                                                VerticalAlignment="Center"
+                                                Cursor="Hand"
+                                                Click="LaunchDemoButton_Click">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Background" Value="#3B2F63"/>
+                                                    <Setter Property="Foreground" Value="#EDE9FE"/>
+                                                    <Setter Property="BorderBrush" Value="#5B4B91"/>
+                                                    <Setter Property="BorderThickness" Value="1"/>
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="Bd"
+                                                                        Background="{TemplateBinding Background}"
+                                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                                                        CornerRadius="7"
+                                                                        Padding="{TemplateBinding Padding}">
+                                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="Bd" Property="Background" Value="#4C3D80"/>
+                                                                    </Trigger>
+                                                                    <Trigger Property="IsPressed" Value="True">
+                                                                        <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                                                                    </Trigger>
+                                                                    <Trigger Property="IsEnabled" Value="False">
+                                                                        <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </Grid>
+
+                                    <Border Height="1" Background="#252A34" Margin="0,10"/>
+
+                                    <!-- Experimental 2: Allow Far Lands Toggle -->
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="允许边界之地（Far Lands）"
+                                                       FontSize="12.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="附加官方调试参数 -DMC_DEBUG_ENABLED=true -DMC_DEBUG_ENABLE_FARLANDS=true（适用于 MC 26.3+，传送至 ±12,550,820 体验）"
+                                                       FontSize="11.5"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,2,0,0"/>
+                                        </StackPanel>
+
+                                        <CheckBox x:Name="EnableFarLandsCheckBox"
                                                   Grid.Column="1"
                                                   Style="{StaticResource ToggleSwitchStyle}"
-                                                  FontSize="12.5"
-                                                  Content="启动前内存优化（释放后台闲置内存）"
-                                                  ToolTip="启动游戏前自动整理后台程序未使用的工作集内存，腾出更多可用物理内存（不会关闭任何软件）"
                                                   VerticalAlignment="Center"
-                                                  Margin="12,0,0,0"
-                                                  Checked="AdvancedSetting_Changed"
-                                                  Unchecked="AdvancedSetting_Changed"/>
+                                                  ToolTip="开启后启动游戏时自动注入边界之地调试参数"
+                                                  Checked="ExperimentalSetting_Changed"
+                                                  Unchecked="ExperimentalSetting_Changed"/>
                                     </Grid>
                                 </StackPanel>
-                            </Expander>
-                        </Border>
+                            </Border>
+                        </Expander>
+
+                        <Border Height="1" Background="#252A34" Margin="0,8"/>
+
+                        <!-- 3. Live Log -->
+                        <Expander x:Name="LogExpander"
+                                  IsExpanded="False"
+                                  Foreground="{StaticResource TextPrimaryBrush}">
+                            <Expander.Header>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="实时日志"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="LogCountText"
+                                               Text="（0 行）"
+                                               FontSize="11.5"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="6,0,0,0"/>
+                                </StackPanel>
+                            </Expander.Header>
+
+                            <StackPanel Margin="0,10,0,2">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,8">
+                                    <Button Content="打开最新日志"
+                                            Style="{StaticResource FlatButtonStyle}"
+                                            Height="28"
+                                            Padding="10,2"
+                                            Margin="0,0,8,0"
+                                            ToolTip="打开当前游戏目录下的 logs/latest.log"
+                                            Click="OpenLatestLogButton_Click"/>
+                                    <Button Content="崩溃报告"
+                                            Style="{StaticResource FlatButtonStyle}"
+                                            Height="28"
+                                            Padding="10,2"
+                                            Margin="0,0,8,0"
+                                            ToolTip="打开当前游戏目录下的 crash-reports 文件夹并定位最新崩溃报告"
+                                            Click="OpenCrashReportsButton_Click"/>
+                                    <Button Content="复制日志"
+                                            Style="{StaticResource FlatButtonStyle}"
+                                            Height="28"
+                                            Padding="10,2"
+                                            Margin="0,0,8,0"
+                                            Click="CopyLogButton_Click"/>
+                                    <Button Content="清空日志"
+                                            Style="{StaticResource FlatButtonStyle}"
+                                            Height="28"
+                                            Padding="10,2"
+                                            Click="ClearLogButton_Click"/>
+                                </StackPanel>
+                                <TextBox x:Name="LogTextBox"
+                                         Height="210"
+                                         IsReadOnly="True"
+                                         AcceptsReturn="True"
+                                         TextWrapping="NoWrap"
+                                         VerticalScrollBarVisibility="Auto"
+                                         HorizontalScrollBarVisibility="Auto"
+                                         FontFamily="Consolas, Cascadia Mono, Microsoft YaHei UI"
+                                         FontSize="12"
+                                         Background="#0D0F13"
+                                         Foreground="#D1D5DB"
+                                         BorderBrush="#2A303C"
+                                         BorderThickness="1"
+                                         Padding="8"/>
+
+                                <!-- Terminal-Style Console Input Bar -->
+                                <Border Background="#0A0C10"
+                                        BorderBrush="#2A303C"
+                                        BorderThickness="1,0,1,1"
+                                        CornerRadius="0,0,6,6"
+                                        Padding="8,5">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBlock Grid.Column="0"
+                                                   Text="&gt;"
+                                                   FontFamily="Consolas, Cascadia Mono"
+                                                   FontSize="13.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="#22C55E"
+                                                   VerticalAlignment="Center"
+                                                   Margin="2,0,8,0"/>
+
+                                        <Grid Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBox x:Name="LogConsoleInputTextBox"
+                                                     Height="26"
+                                                     Background="Transparent"
+                                                     BorderThickness="0"
+                                                     Foreground="#E5E7EB"
+                                                     CaretBrush="#22C55E"
+                                                     FontFamily="Consolas, Cascadia Mono, Microsoft YaHei UI"
+                                                     FontSize="12"
+                                                     VerticalContentAlignment="Center"
+                                                     Padding="0"
+                                                     PreviewKeyDown="LogConsoleInputTextBox_PreviewKeyDown"/>
+                                            <TextBlock Text="输入命令按 Enter 发送到进程 stdin（支持 ↑↓ 历史，输入 help 查看内置指令）..."
+                                                       FontFamily="Consolas, Microsoft YaHei UI"
+                                                       FontSize="11.5"
+                                                       Foreground="#4B5563"
+                                                       VerticalAlignment="Center"
+                                                       Margin="2,0,0,0"
+                                                       IsHitTestVisible="False">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Text, ElementName=LogConsoleInputTextBox}" Value="">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+
+                                        <Button Grid.Column="2"
+                                                Content="发送"
+                                                Height="26"
+                                                Padding="10,0"
+                                                FontSize="11.5"
+                                                Margin="8,0,0,0"
+                                                Style="{StaticResource FlatButtonStyle}"
+                                                Click="LogConsoleSendButton_Click"/>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
-                </Border>
-
-                <!-- Card 3: Collapsible Live Log -->
-                <Border Style="{StaticResource CardStyle}" Padding="12">
-                    <Expander x:Name="LogExpander"
-                              IsExpanded="False"
-                              Foreground="{StaticResource TextPrimaryBrush}">
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="实时日志"
-                                           FontSize="13.5"
-                                           FontWeight="SemiBold"
-                                           VerticalAlignment="Center"/>
-                                <TextBlock x:Name="LogCountText"
-                                           Text="（0 行）"
-                                           FontSize="12"
-                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center"
-                                           Margin="4,0,0,0"/>
-                            </StackPanel>
-                        </Expander.Header>
-
-                        <StackPanel Margin="0,10,0,0">
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,8">
-                                <Button Content="打开最新日志"
-                                        Style="{StaticResource FlatButtonStyle}"
-                                        Height="28"
-                                        Padding="10,2"
-                                        Margin="0,0,8,0"
-                                        ToolTip="打开当前游戏目录下的 logs/latest.log"
-                                        Click="OpenLatestLogButton_Click"/>
-                                <Button Content="崩溃报告"
-                                        Style="{StaticResource FlatButtonStyle}"
-                                        Height="28"
-                                        Padding="10,2"
-                                        Margin="0,0,8,0"
-                                        ToolTip="打开当前游戏目录下的 crash-reports 文件夹并定位最新崩溃报告"
-                                        Click="OpenCrashReportsButton_Click"/>
-                                <Button Content="复制日志"
-                                        Style="{StaticResource FlatButtonStyle}"
-                                        Height="28"
-                                        Padding="10,2"
-                                        Margin="0,0,8,0"
-                                        Click="CopyLogButton_Click"/>
-                                <Button Content="清空日志"
-                                        Style="{StaticResource FlatButtonStyle}"
-                                        Height="28"
-                                        Padding="10,2"
-                                        Click="ClearLogButton_Click"/>
-                            </StackPanel>
-                            <TextBox x:Name="LogTextBox"
-                                     Height="210"
-                                     IsReadOnly="True"
-                                     AcceptsReturn="True"
-                                     TextWrapping="NoWrap"
-                                     VerticalScrollBarVisibility="Auto"
-                                     HorizontalScrollBarVisibility="Auto"
-                                     FontFamily="Consolas, Cascadia Mono, Microsoft YaHei UI"
-                                     FontSize="12"
-                                     Background="#0D0F13"
-                                     Foreground="#D1D5DB"
-                                     BorderBrush="#2A303C"
-                                     BorderThickness="1"
-                                     Padding="8"/>
-                        </StackPanel>
-                    </Expander>
                 </Border>
             </StackPanel>
         </ScrollViewer>
@@ -503,80 +809,193 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Top Controls Card -->
-            <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="14">
+            <!-- Compact Top Toolbar Card -->
+            <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="12,10" Margin="0,0,0,10">
                 <StackPanel>
-                    <!-- Active target context -->
+                    <!-- Row 1: Segmented Category Switcher + Target Directory + Actions -->
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock x:Name="ContentTargetTitleText"
-                                       Text="内容管理"
-                                       FontSize="14"
-                                       FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextPrimaryBrush}"/>
-                            <TextBlock x:Name="ContentTargetPathText"
-                                       FontSize="11.5"
-                                       Foreground="{StaticResource TextSecondaryBrush}"
-                                       TextTrimming="CharacterEllipsis"
-                                       Margin="0,3,12,0"/>
+
+                        <!-- Segmented Category Pill -->
+                        <Border Grid.Column="0"
+                                Background="#13161C"
+                                BorderBrush="{StaticResource CardBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="3"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="CatModsButton"
+                                        Content="Mod (0)"
+                                        Height="28"
+                                        Padding="12,0"
+                                        FontSize="12.5"
+                                        FontWeight="SemiBold"
+                                        BorderThickness="0"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="CatModsButton_Click"/>
+                                <Button x:Name="CatResourcePacksButton"
+                                        Content="资源包 (0)"
+                                        Height="28"
+                                        Padding="12,0"
+                                        FontSize="12.5"
+                                        FontWeight="SemiBold"
+                                        BorderThickness="0"
+                                        Margin="3,0,0,0"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="CatResourcePacksButton_Click"/>
+                                <Button x:Name="CatShaderPacksButton"
+                                        Content="光影包 (0)"
+                                        Height="28"
+                                        Padding="12,0"
+                                        FontSize="12.5"
+                                        FontWeight="SemiBold"
+                                        BorderThickness="0"
+                                        Margin="3,0,0,0"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="CatShaderPacksButton_Click"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Right: Compact Directory Pill + Quick Actions -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="ContentTargetBadge"
+                                    Background="#15181E"
+                                    BorderBrush="#272D38"
+                                    BorderThickness="1"
+                                    CornerRadius="7"
+                                    Padding="9,5"
+                                    Margin="8,0,6,0"
+                                    MaxWidth="210"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="ContentTargetPathText"
+                                           Text="目录：mods"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+                            <Button Content="+ 添加"
+                                    Height="30"
+                                    Padding="12,0"
+                                    FontSize="12"
+                                    Margin="0,0,6,0"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Click="AddContentFilesButton_Click"/>
+                            <Button Content="打开目录"
+                                    Height="30"
+                                    Padding="10,0"
+                                    FontSize="12"
+                                    Margin="0,0,6,0"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Click="OpenContentFolderButton_Click"/>
+                            <Button Content="刷新"
+                                    Height="30"
+                                    Padding="10,0"
+                                    FontSize="12"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Click="RefreshContentButton_Click"/>
                         </StackPanel>
-                        <Button Grid.Column="1"
-                                Content="打开文件夹"
-                                Style="{StaticResource FlatButtonStyle}"
-                                Click="OpenContentFolderButton_Click"/>
                     </Grid>
 
-                    <!-- Category switcher + actions -->
+                    <!-- Row 2: Search Box + Status Filter Pills + Batch Actions -->
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="0,0,10,0">
-                            <Button x:Name="CatModsButton"
-                                    Content="Mod (0)"
-                                    Style="{StaticResource FlatButtonStyle}"
-                                    Padding="12,0"
-                                    Margin="0,0,6,0"
-                                    Click="CatModsButton_Click"/>
-                            <Button x:Name="CatResourcePacksButton"
-                                    Content="资源包 (0)"
-                                    Style="{StaticResource FlatButtonStyle}"
-                                    Padding="12,0"
-                                    Margin="0,0,6,0"
-                                    Click="CatResourcePacksButton_Click"/>
-                            <Button x:Name="CatShaderPacksButton"
-                                    Content="光影包 (0)"
-                                    Style="{StaticResource FlatButtonStyle}"
-                                    Padding="12,0"
-                                    Click="CatShaderPacksButton_Click"/>
-                        </StackPanel>
+                        <!-- Search Box with Watermark -->
+                        <Grid Grid.Column="0" Margin="0,0,8,0">
+                            <TextBox x:Name="ContentSearchTextBox"
+                                     Height="32"
+                                     Padding="10,0,10,0"
+                                     VerticalContentAlignment="Center"
+                                     ToolTip="按名称、简介或文件名实时筛选"
+                                     TextChanged="ContentSearchTextBox_TextChanged"/>
+                            <TextBlock Text="搜索名称、简介或文件名..."
+                                       FontSize="12"
+                                       Foreground="#6B7280"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,10,0"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=ContentSearchTextBox}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
 
-                        <TextBox x:Name="ContentSearchTextBox"
-                                 Grid.Column="1"
-                                 Height="34"
-                                 VerticalContentAlignment="Center"
-                                 Margin="0,0,8,0"
-                                 ToolTip="按名称或文件名筛选"
-                                 TextChanged="ContentSearchTextBox_TextChanged"/>
-
-                        <Button Grid.Column="2"
-                                Content="+ 添加文件"
-                                Style="{StaticResource FlatButtonStyle}"
+                        <!-- Status Filter Segmented Pill -->
+                        <Border Grid.Column="1"
+                                Background="#13161C"
+                                BorderBrush="{StaticResource CardBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="7"
+                                Padding="2"
                                 Margin="0,0,8,0"
-                                Click="AddContentFilesButton_Click"/>
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="ContentFilterAllButton"
+                                        Content="全部"
+                                        Height="26"
+                                        Padding="10,0"
+                                        FontSize="11.5"
+                                        BorderThickness="0"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="ContentFilterAllButton_Click"/>
+                                <Button x:Name="ContentFilterEnabledButton"
+                                        Content="已启用"
+                                        Height="26"
+                                        Padding="10,0"
+                                        FontSize="11.5"
+                                        BorderThickness="0"
+                                        Margin="2,0,0,0"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="ContentFilterEnabledButton_Click"/>
+                                <Button x:Name="ContentFilterDisabledButton"
+                                        Content="已禁用"
+                                        Height="26"
+                                        Padding="10,0"
+                                        FontSize="11.5"
+                                        BorderThickness="0"
+                                        Margin="2,0,0,0"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="ContentFilterDisabledButton_Click"/>
+                            </StackPanel>
+                        </Border>
 
-                        <Button Grid.Column="3"
-                                Content="刷新"
-                                Style="{StaticResource FlatButtonStyle}"
-                                Click="RefreshContentButton_Click"/>
+                        <!-- Quick Batch Actions -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="ContentEnableAllButton"
+                                    Content="全部启用"
+                                    Height="30"
+                                    Padding="9,0"
+                                    FontSize="11.5"
+                                    Margin="0,0,6,0"
+                                    ToolTip="启用当前分类下所有已禁用的项"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Click="ContentEnableAllButton_Click"/>
+                            <Button x:Name="ContentDisableAllButton"
+                                    Content="全部禁用"
+                                    Height="30"
+                                    Padding="9,0"
+                                    FontSize="11.5"
+                                    ToolTip="禁用当前分类下所有已启用的项（便于排查冲突）"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Click="ContentDisableAllButton_Click"/>
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Border>
@@ -584,7 +1003,7 @@
             <!-- Scrollable Items Card with Drag & Drop -->
             <Border Grid.Row="1"
                     Style="{StaticResource CardStyle}"
-                    Padding="12"
+                    Padding="10"
                     Margin="0,0,0,6"
                     AllowDrop="True"
                     DragOver="ContentList_DragOver"
@@ -592,44 +1011,125 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" Margin="2,0,2,8">
+                    <!-- Stats & Drag Hint Header -->
+                    <Grid Grid.Row="0" Margin="4,0,4,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
                         <TextBlock x:Name="ContentStatsText"
-                                   Text="共 0 项（可直接拖入 .jar / .zip 文件到下方列表添加）"
+                                   Grid.Column="0"
+                                   Text="共 0 项"
                                    FontSize="12"
-                                   Foreground="{StaticResource TextSecondaryBrush}"/>
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="ContentDragHintText"
+                                   Grid.Column="1"
+                                   Text="支持直接拖入 .jar 文件添加"
+                                   FontSize="11"
+                                   Foreground="#6B7280"
+                                   Margin="8,0,0,0"/>
                     </Grid>
 
-                    <TextBlock x:Name="ContentEmptyText"
-                               Grid.Row="1"
-                               Text="当前目录下暂无文件，可点击右上角“+ 添加文件”或直接把文件拖到这里。"
-                               Foreground="{StaticResource TextSecondaryBrush}"
-                               FontSize="13"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               Visibility="Collapsed"/>
+                    <!-- Slim Update Download Progress Bar -->
+                    <ProgressBar x:Name="ContentUpdateProgressBar"
+                                 Grid.Row="1"
+                                 Height="3"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 Value="0"
+                                 Foreground="#22C55E"
+                                 Background="#1F242E"
+                                 BorderThickness="0"
+                                 Margin="4,0,4,8"
+                                 Visibility="Collapsed"/>
 
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <!-- Friendly Empty State with Shortcut to Online Download -->
+                    <StackPanel x:Name="ContentEmptyPanel"
+                                Grid.Row="2"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                        <TextBlock x:Name="ContentEmptyText"
+                                   Text="当前目录下暂无文件"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="ContentEmptySubText"
+                                   Text="可直接将文件拖入此处、点击“+ 添加”，或前往在线下载一键安装"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   FontSize="12"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,6,0,14"/>
+                        <Button x:Name="ContentGoOnlineButton"
+                                Content="前往在线下载 →"
+                                Height="32"
+                                Padding="16,0"
+                                FontSize="12.5"
+                                HorizontalAlignment="Center"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Click="ContentGoOnlineButton_Click"/>
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="ContentItemsControl">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="#15181E"
-                                            BorderBrush="#262B35"
+                                    <Border CornerRadius="9"
                                             BorderThickness="1"
-                                            CornerRadius="8"
-                                            Padding="12,9"
-                                            Margin="0,0,4,7">
+                                            Padding="10,8"
+                                            Margin="0,0,4,7"
+                                            ToolTip="{Binding DetailTooltip}">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="#15181E"/>
+                                                <Setter Property="BorderBrush" Value="#252A34"/>
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="Background" Value="#1A1F28"/>
+                                                        <Setter Property="BorderBrush" Value="#343D4D"/>
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                        <Setter Property="Background" Value="#13161B"/>
+                                                        <Setter Property="BorderBrush" Value="#20242D"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
 
+                                            <!-- Left Status Indicator Bar -->
+                                            <Border Grid.Column="0"
+                                                    Width="3"
+                                                    CornerRadius="2"
+                                                    Margin="0,2,10,2">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#22C55E"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                                <Setter Property="Background" Value="#4B5563"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+
                                             <!-- Enable / Disable Toggle -->
-                                            <CheckBox Grid.Column="0"
+                                            <CheckBox Grid.Column="1"
                                                       Style="{StaticResource ToggleSwitchStyle}"
                                                       IsChecked="{Binding IsEnabled, Mode=OneWay}"
                                                       IsEnabled="{Binding CanToggle}"
@@ -637,20 +1137,80 @@
                                                       VerticalAlignment="Center"
                                                       Click="ContentItemToggle_Click"/>
 
-                                            <!-- Name, Version Badge, Subtitle -->
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="2,0,10,0">
+                                            <!-- Mod / Pack Icon or Monogram -->
+                                            <Border Grid.Column="2"
+                                                    Width="38"
+                                                    Height="38"
+                                                    CornerRadius="8"
+                                                    Background="#202633"
+                                                    BorderBrush="#2E3646"
+                                                    BorderThickness="1"
+                                                    Margin="2,0,10,0"
+                                                    VerticalAlignment="Center">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Opacity" Value="1"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                                <Setter Property="Opacity" Value="0.42"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <Grid>
+                                                    <TextBlock Text="{Binding Monogram}"
+                                                               FontSize="15"
+                                                               FontWeight="Bold"
+                                                               Foreground="#9CA3AF"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"/>
+                                                    <Image Source="{Binding IconImage}"
+                                                           Width="32"
+                                                           Height="32"
+                                                           Stretch="UniformToFill"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center">
+                                                        <Image.Style>
+                                                            <Style TargetType="Image">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasIcon}" Value="False">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Image.Style>
+                                                    </Image>
+                                                </Grid>
+                                            </Border>
+
+                                            <!-- Name, Badges, Clean Description / Filename -->
+                                            <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                <StackPanel.Style>
+                                                    <Style TargetType="StackPanel">
+                                                        <Setter Property="Opacity" Value="1"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                                <Setter Property="Opacity" Value="0.58"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </StackPanel.Style>
+
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Text="{Binding DisplayName}"
                                                                FontSize="13.5"
                                                                FontWeight="SemiBold"
                                                                Foreground="{StaticResource TextPrimaryBrush}"
-                                                               TextTrimming="CharacterEllipsis"/>
-                                                    <Border Background="#1F2937"
-                                                            BorderBrush="#374151"
-                                                            BorderThickness="1"
-                                                            CornerRadius="5"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"/>
+
+                                                    <!-- Version Badge -->
+                                                    <Border Background="#17253D"
+                                                            CornerRadius="4"
                                                             Padding="6,1"
-                                                            Margin="8,0,0,0"
+                                                            Margin="7,0,0,0"
                                                             VerticalAlignment="Center">
                                                         <Border.Style>
                                                             <Style TargetType="Border">
@@ -662,15 +1222,62 @@
                                                             </Style>
                                                         </Border.Style>
                                                         <TextBlock Text="{Binding VersionBadge}"
-                                                                   FontSize="11"
+                                                                   FontSize="10.5"
                                                                    Foreground="#93C5FD"/>
                                                     </Border>
+
+                                                    <!-- Available Update Version Badge (Only visible when update available & not ignored) -->
+                                                    <Border Background="#143020"
+                                                            BorderBrush="#166534"
+                                                            BorderThickness="1"
+                                                            CornerRadius="4"
+                                                            Padding="6,1"
+                                                            Margin="5,0,0,0"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip="{Binding UpdateTooltip}">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasPendingUpdate}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock Text="{Binding UpdateVersionHint}"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#86EFAC"/>
+                                                    </Border>
+
+                                                    <!-- Loader Badge -->
+                                                    <Border Background="#231E38"
+                                                            CornerRadius="4"
+                                                            Padding="6,1"
+                                                            Margin="5,0,0,0"
+                                                            VerticalAlignment="Center">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding LoaderTag}" Value="">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock Text="{Binding LoaderTag}"
+                                                                   FontSize="10.5"
+                                                                   Foreground="#C4B5FD"/>
+                                                    </Border>
+
+                                                    <!-- Disabled Badge -->
                                                     <Border Background="#2B2111"
                                                             BorderBrush="#784C12"
                                                             BorderThickness="1"
-                                                            CornerRadius="5"
+                                                            CornerRadius="4"
                                                             Padding="6,1"
-                                                            Margin="6,0,0,0"
+                                                            Margin="5,0,0,0"
                                                             VerticalAlignment="Center">
                                                         <Border.Style>
                                                             <Style TargetType="Border">
@@ -683,34 +1290,1049 @@
                                                             </Style>
                                                         </Border.Style>
                                                         <TextBlock Text="已禁用"
-                                                                   FontSize="11"
+                                                                   FontSize="10"
                                                                    Foreground="#FBBF24"/>
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="{Binding Subtitle}"
-                                                           FontSize="11.5"
-                                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           Margin="0,3,0,0"/>
+
+                                                <Grid Margin="0,4,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding SummaryLine}"
+                                                               FontSize="11.5"
+                                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"/>
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="{Binding SizeText}"
+                                                               FontSize="11"
+                                                               Foreground="#6B7280"
+                                                               Margin="10,0,0,0"
+                                                               VerticalAlignment="Center"/>
+                                                </Grid>
                                             </StackPanel>
 
-                                            <!-- Delete button -->
-                                            <Button Grid.Column="2"
-                                                    Content="删除"
-                                                    Height="28"
-                                                    Padding="10,0"
-                                                    FontSize="12"
-                                                    Style="{StaticResource FlatButtonStyle}"
-                                                    VerticalAlignment="Center"
-                                                    Click="ContentItemDelete_Click"/>
+                                            <!-- Optional Update / Ignore (hidden when up-to-date) + Delete -->
+                                            <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Content="更新"
+                                                        Height="28"
+                                                        Padding="10,0"
+                                                        FontSize="11.5"
+                                                        FontWeight="SemiBold"
+                                                        Margin="0,0,6,0"
+                                                        Cursor="Hand"
+                                                        ToolTip="{Binding UpdateTooltip}"
+                                                        Click="ContentItemUpdate_Click">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Setter Property="Background" Value="#16A34A"/>
+                                                            <Setter Property="Foreground" Value="White"/>
+                                                            <Setter Property="BorderBrush" Value="#16A34A"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="Button">
+                                                                        <Border x:Name="Bd"
+                                                                                Background="{TemplateBinding Background}"
+                                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                                                CornerRadius="7"
+                                                                                Padding="{TemplateBinding Padding}">
+                                                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter TargetName="Bd" Property="Background" Value="#22C55E"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsPressed" Value="True">
+                                                                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsEnabled" Value="False">
+                                                                                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasPendingUpdate}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+
+                                                <Button Content="忽略"
+                                                        Height="28"
+                                                        Padding="9,0"
+                                                        FontSize="11.5"
+                                                        Margin="0,0,6,0"
+                                                        ToolTip="忽略此版本更新（可在列表底部下拉框中随时恢复）"
+                                                        Click="ContentItemIgnoreUpdate_Click">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource FlatButtonStyle}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasPendingUpdate}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+
+                                                <Button Content="删除"
+                                                        Height="28"
+                                                        Padding="9,0"
+                                                        FontSize="11.5"
+                                                        Cursor="Hand"
+                                                        Click="ContentItemDelete_Click">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button">
+                                                            <Setter Property="Background" Value="#252A34"/>
+                                                            <Setter Property="Foreground" Value="#FCA5A5"/>
+                                                            <Setter Property="BorderBrush" Value="#343B48"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="Button">
+                                                                        <Border x:Name="Bd"
+                                                                                Background="{TemplateBinding Background}"
+                                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                                                CornerRadius="7"
+                                                                                Padding="{TemplateBinding Padding}">
+                                                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter TargetName="Bd" Property="Background" Value="#7F1D1D"/>
+                                                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#B91C1C"/>
+                                                                                <Setter Property="Foreground" Value="White"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsPressed" Value="True">
+                                                                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </StackPanel>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
+
+                    <!-- Bottom Collapsible Dropdown for Ignored Mod Updates (Completely Hidden When Empty) -->
+                    <Border x:Name="IgnoredUpdatesBorder"
+                            Grid.Row="3"
+                            Background="#15181E"
+                            BorderBrush="#2A303C"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,7"
+                            Margin="0,8,0,0"
+                            Visibility="Collapsed">
+                        <Expander x:Name="IgnoredUpdatesExpander"
+                                  IsExpanded="False"
+                                  Foreground="{StaticResource TextPrimaryBrush}">
+                            <Expander.Header>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="已忽略的更新"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center"/>
+                                    <Border Background="#2B2111"
+                                            BorderBrush="#784C12"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Padding="6,0.5"
+                                            Margin="8,0,0,0"
+                                            VerticalAlignment="Center">
+                                        <TextBlock x:Name="IgnoredUpdatesCountText"
+                                                   Text="0"
+                                                   FontSize="10.5"
+                                                   Foreground="#FBBF24"/>
+                                    </Border>
+                                </StackPanel>
+                            </Expander.Header>
+
+                            <ScrollViewer MaxHeight="155" VerticalScrollBarVisibility="Auto" Margin="0,8,0,2">
+                                <ItemsControl x:Name="IgnoredUpdatesItemsControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#1B1E24"
+                                                    BorderBrush="#262B35"
+                                                    BorderThickness="1"
+                                                    CornerRadius="7"
+                                                    Padding="10,6"
+                                                    Margin="0,0,2,5">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                        <TextBlock Text="{Binding DisplayName}"
+                                                                   FontSize="12.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding VersionBadge}"
+                                                                   FontSize="11"
+                                                                   Foreground="#6B7280"
+                                                                   Margin="8,0,0,0"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding UpdateVersionHint}"
+                                                                   FontSize="11"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#86EFAC"
+                                                                   Margin="4,0,0,0"
+                                                                   VerticalAlignment="Center"/>
+                                                    </StackPanel>
+
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="更新"
+                                                                Height="25"
+                                                                Padding="9,0"
+                                                                FontSize="11"
+                                                                Margin="0,0,6,0"
+                                                                ToolTip="{Binding UpdateTooltip}"
+                                                                Style="{StaticResource FlatButtonStyle}"
+                                                                Click="ContentItemUpdate_Click"/>
+                                                        <Button Content="取消忽略"
+                                                                Height="25"
+                                                                Padding="9,0"
+                                                                FontSize="11"
+                                                                ToolTip="恢复到上方列表显示更新按钮"
+                                                                Style="{StaticResource FlatButtonStyle}"
+                                                                Click="ContentItemUnignoreUpdate_Click"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Expander>
+                    </Border>
                 </Grid>
             </Border>
+        </Grid>
+
+        <!-- VIEW 3: Online Resource Browser & Downloader -->
+        <Grid x:Name="ModDexViewPanel"
+              Grid.Row="1"
+              Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Compact Toolbar Card -->
+            <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="12,10" Margin="0,0,0,10">
+                <StackPanel>
+                    <!-- Row 1: Clean Segmented Category Switcher + Compact Install Target -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Segmented Category Pill -->
+                        <Border Grid.Column="0"
+                                Background="#13161C"
+                                BorderBrush="{StaticResource CardBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="3"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="OnlineCatModButton"
+                                        Content="Mod"
+                                        Height="28"
+                                        Padding="14,0"
+                                        FontSize="12.5"
+                                        FontWeight="SemiBold"
+                                        BorderThickness="0"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="OnlineCatModButton_Click"/>
+                                <Button x:Name="OnlineCatResourcePackButton"
+                                        Content="资源包"
+                                        Height="28"
+                                        Padding="14,0"
+                                        FontSize="12.5"
+                                        FontWeight="SemiBold"
+                                        BorderThickness="0"
+                                        Margin="3,0,0,0"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="OnlineCatResourcePackButton_Click"/>
+                                <Button x:Name="OnlineCatShaderPackButton"
+                                        Content="光影包"
+                                        Height="28"
+                                        Padding="14,0"
+                                        FontSize="12.5"
+                                        FontWeight="SemiBold"
+                                        BorderThickness="0"
+                                        Margin="3,0,0,0"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="OnlineCatShaderPackButton_Click"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Right: Smart Match Button + Target Directory Pill + Open Folder -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="ModDexMatchCurrentButton"
+                                    Content="✦ 适配当前版本"
+                                    Height="30"
+                                    Padding="10,0"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Margin="8,0,6,0"
+                                    Visibility="Collapsed"
+                                    ToolTip="点击一键同步当前选中游戏版本的 MC 版本号与加载器筛选"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Click="ModDexMatchCurrentButton_Click"/>
+                            <Border x:Name="ModDexTargetBadge"
+                                    Background="#15181E"
+                                    BorderBrush="#272D38"
+                                    BorderThickness="1"
+                                    CornerRadius="7"
+                                    Padding="9,5"
+                                    Margin="0,0,6,0"
+                                    MaxWidth="210"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="ModDexTargetPathText"
+                                           Text="保存至：mods"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+                            <Button x:Name="ModDexOpenDirButton"
+                                    Content="打开目录"
+                                    Height="30"
+                                    Padding="10,0"
+                                    FontSize="12"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Click="ModDexOpenModsDirButton_Click"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Row 2: Search Box + Inline Filters -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="116"/>
+                            <ColumnDefinition Width="92"/>
+                            <ColumnDefinition Width="106"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Search Box with Watermark -->
+                        <Grid Grid.Column="0" Margin="0,0,8,0">
+                            <TextBox x:Name="ModDexSearchTextBox"
+                                     Height="34"
+                                     Padding="10,0,10,0"
+                                     VerticalContentAlignment="Center"
+                                     ToolTip="支持中英文搜索（如：钠 / 机械动力 / 小地图 / sodium），留空浏览热门"
+                                     KeyDown="ModDexSearchTextBox_KeyDown"/>
+                            <TextBlock x:Name="ModDexSearchPlaceholder"
+                                       Text="支持中英文搜索，如 钠 / 机械动力 / sodium...（留空看热门）"
+                                       FontSize="12"
+                                       Foreground="#6B7280"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,10,0"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=ModDexSearchTextBox}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+
+                        <!-- Loader Filter -->
+                        <ComboBox x:Name="ModDexLoaderComboBox"
+                                  Grid.Column="1"
+                                  Height="34"
+                                  VerticalContentAlignment="Center"
+                                  Margin="0,0,8,0"
+                                  ToolTip="按加载器筛选"
+                                  SelectionChanged="ModDexFilter_SelectionChanged"/>
+
+                        <!-- MC Version Filter with Watermark -->
+                        <Grid Grid.Column="2" Margin="0,0,8,0">
+                            <TextBox x:Name="ModDexMcVersionTextBox"
+                                     Height="34"
+                                     Padding="8,0,8,0"
+                                     VerticalContentAlignment="Center"
+                                     ToolTip="可选：填写 MC 版本号筛选，例如 1.21.1"
+                                     KeyDown="ModDexSearchTextBox_KeyDown"/>
+                            <TextBlock Text="MC 版本"
+                                       FontSize="12"
+                                       Foreground="#6B7280"
+                                       VerticalAlignment="Center"
+                                       Margin="10,0,8,0"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=ModDexMcVersionTextBox}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+
+                        <!-- Sort Filter -->
+                        <ComboBox x:Name="ModDexSortComboBox"
+                                  Grid.Column="3"
+                                  Height="34"
+                                  VerticalContentAlignment="Center"
+                                  Margin="0,0,8,0"
+                                  ToolTip="排序方式"
+                                  SelectionChanged="ModDexFilter_SelectionChanged">
+                            <ComboBoxItem Content="默认排序" Tag="" IsSelected="True"/>
+                            <ComboBoxItem Content="下载最多" Tag="downloads_count"/>
+                            <ComboBoxItem Content="评分最高" Tag="bayesian_rating"/>
+                            <ComboBoxItem Content="最近更新" Tag="last_updated_at"/>
+                        </ComboBox>
+
+                        <!-- Search Button -->
+                        <Button x:Name="ModDexSearchButton"
+                                Grid.Column="4"
+                                Content="搜索"
+                                MinWidth="72"
+                                Height="34"
+                                FontSize="13"
+                                Padding="16,0"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Click="ModDexSearchButton_Click"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Master-Detail Split Area -->
+            <Grid Grid.Row="1" Margin="0,0,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.05*"/>
+                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="1*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Project Results List -->
+                <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="10" Margin="0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="4,0,4,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ModDexResultsStatusText"
+                                       Grid.Column="0"
+                                       Text="正在准备..."
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Grid.Column="1"
+                                       Text="点击查看版本"
+                                       FontSize="11"
+                                       Foreground="#6B7280"
+                                       Margin="8,0,0,0"/>
+                        </Grid>
+
+                        <ListBox x:Name="ModDexProjectsListBox"
+                                 Grid.Row="1"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 HorizontalContentAlignment="Stretch"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 SelectionChanged="ModDexProjectsListBox_SelectionChanged">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="Margin" Value="0,0,2,6"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="Cursor" Value="Hand"/>
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="CardBorder"
+                                                        Background="#15181E"
+                                                        BorderBrush="#252A34"
+                                                        BorderThickness="1"
+                                                        CornerRadius="9"
+                                                        Padding="10,9">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="CardBorder" Property="Background" Value="#1C212B"/>
+                                                        <Setter TargetName="CardBorder" Property="BorderBrush" Value="#363E4F"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="CardBorder" Property="Background" Value="#16231C"/>
+                                                        <Setter TargetName="CardBorder" Property="BorderBrush" Value="#22C55E"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <!-- Project Icon / Monogram Fallback -->
+                                        <Border Grid.Column="0"
+                                                Width="42"
+                                                Height="42"
+                                                CornerRadius="8"
+                                                Background="#202633"
+                                                BorderBrush="#2E3646"
+                                                BorderThickness="1"
+                                                Margin="0,0,10,0"
+                                                VerticalAlignment="Center">
+                                            <Grid>
+                                                <TextBlock Text="{Binding Monogram}"
+                                                           FontSize="16"
+                                                           FontWeight="Bold"
+                                                           Foreground="#9CA3AF"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                                <Image Source="{Binding LogoUrl}"
+                                                       Width="36"
+                                                       Height="36"
+                                                       Stretch="UniformToFill"
+                                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center">
+                                                    <Image.Style>
+                                                        <Style TargetType="Image">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasIcon}" Value="False">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Image.Style>
+                                                </Image>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Project Info -->
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid Grid.Column="0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding Name}"
+                                                               FontSize="13.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               MaxWidth="165"
+                                                               VerticalAlignment="Center"/>
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="{Binding ChineseName, StringFormat='· {0}'}"
+                                                               FontSize="11.5"
+                                                               Foreground="#6EE7B7"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               Margin="5,0,0,0"
+                                                               VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasChineseName}" Value="False">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                    <TextBlock Text="{Binding RatingText}"
+                                                               FontSize="11"
+                                                               Foreground="#FBBF24"
+                                                               Margin="0,0,6,0"/>
+                                                    <TextBlock Text="{Binding DownloadsText}"
+                                                               FontSize="11"
+                                                               Foreground="#34D399"/>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <TextBlock Text="{Binding Summary}"
+                                                       FontSize="11.5"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="0,3,0,5"/>
+
+                                            <StackPanel Orientation="Horizontal">
+                                                <Border Background="#1D2432"
+                                                        CornerRadius="4"
+                                                        Padding="6,1.5"
+                                                        Margin="0,0,5,0">
+                                                    <TextBlock Text="{Binding LoadersText}"
+                                                               FontSize="10.5"
+                                                               Foreground="#93C5FD"/>
+                                                </Border>
+                                                <Border CornerRadius="4" Padding="6,1.5">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="#132B1F"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding SourceBadge}" Value="CurseForge">
+                                                                    <Setter Property="Background" Value="#2E1E12"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding SourceBadge}" Value="Modrinth · CF">
+                                                                    <Setter Property="Background" Value="#132934"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding SourceBadge}" FontSize="10">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="#6EE7B7"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding SourceBadge}" Value="CurseForge">
+                                                                        <Setter Property="Foreground" Value="#FDBA74"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding SourceBadge}" Value="Modrinth · CF">
+                                                                        <Setter Property="Foreground" Value="#67E8F9"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <!-- Pagination Footer -->
+                        <Grid Grid.Row="2" Margin="2,8,2,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="ModDexPrevPageButton"
+                                    Grid.Column="0"
+                                    Content="‹ 上一页"
+                                    Height="28"
+                                    Padding="10,0"
+                                    FontSize="12"
+                                    IsEnabled="False"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Click="ModDexPrevPageButton_Click"/>
+                            <TextBlock x:Name="ModDexPageInfoText"
+                                       Grid.Column="1"
+                                       Text="1 / 1"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+                            <Button x:Name="ModDexNextPageButton"
+                                    Grid.Column="2"
+                                    Content="下一页 ›"
+                                    Height="28"
+                                    Padding="10,0"
+                                    FontSize="12"
+                                    IsEnabled="False"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Click="ModDexNextPageButton_Click"/>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- Right: Selected Project Details & Version Downloads -->
+                <Border Grid.Column="2" Style="{StaticResource CardStyle}" Padding="10" Margin="0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Selected Project Header -->
+                        <Border Grid.Row="0"
+                                BorderBrush="#262B35"
+                                BorderThickness="0,0,0,1"
+                                Padding="4,2,4,10"
+                                Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Selected Icon -->
+                                <Border x:Name="ModDexSelectedIconBorder"
+                                        Grid.Column="0"
+                                        Width="40"
+                                        Height="40"
+                                        CornerRadius="8"
+                                        Background="#202633"
+                                        BorderBrush="#2E3646"
+                                        BorderThickness="1"
+                                        Margin="0,0,10,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed">
+                                    <Grid>
+                                        <TextBlock x:Name="ModDexSelectedMonogramText"
+                                                   Text="M"
+                                                   FontSize="15"
+                                                   FontWeight="Bold"
+                                                   Foreground="#9CA3AF"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
+                                        <Image x:Name="ModDexSelectedIconImage"
+                                               Width="34"
+                                               Height="34"
+                                               Stretch="UniformToFill"
+                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Selected Title & Meta -->
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <TextBlock x:Name="ModDexSelectedTitleText"
+                                               Text="选择左侧项目"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="ModDexSelectedSummaryText"
+                                               Text="点击任意项目即可加载可下载版本"
+                                               FontSize="11.5"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="ModDexFilesStatusText"
+                                               Text=""
+                                               FontSize="11"
+                                               Foreground="#6B7280"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,2,0,0"/>
+                                </StackPanel>
+
+                                <!-- Open Web Button -->
+                                <Button x:Name="ModDexOpenWebButton"
+                                        Grid.Column="2"
+                                        Content="网页 ↗"
+                                        Height="28"
+                                        Padding="10,0"
+                                        FontSize="11.5"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed"
+                                        Style="{StaticResource FlatButtonStyle}"
+                                        Click="ModDexOpenWebButton_Click"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- Download Progress Bar -->
+                        <ProgressBar x:Name="ModDexDownloadProgressBar"
+                                     Grid.Row="1"
+                                     Height="4"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Value="0"
+                                     Foreground="#22C55E"
+                                     Background="#1F242E"
+                                     BorderThickness="0"
+                                     Margin="2,0,2,8"
+                                     Visibility="Collapsed"/>
+
+                        <!-- Downloadable Version Cards -->
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="ModDexFilesItemsControl">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border CornerRadius="8"
+                                                BorderThickness="1"
+                                                Padding="10,8"
+                                                Margin="0,0,4,6"
+                                                ToolTip="{Binding CompactFileInfo}">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="#15181E"/>
+                                                    <Setter Property="BorderBrush" Value="#252A34"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsRecommended}" Value="True">
+                                                            <Setter Property="Background" Value="#14211A"/>
+                                                            <Setter Property="BorderBrush" Value="#1F6D41"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                    <!-- Version Title + Recommended Badge + Release Badge -->
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding TitleText}"
+                                                                   FontSize="12.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center"/>
+
+                                                        <!-- Recommended Badge -->
+                                                        <Border Grid.Column="1"
+                                                                Background="#16A34A"
+                                                                CornerRadius="4"
+                                                                Padding="6,1"
+                                                                Margin="6,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                ToolTip="{Binding RecommendedTooltip}">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsRecommended}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <TextBlock Text="★ 推荐"
+                                                                       FontSize="10"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="White"/>
+                                                        </Border>
+
+                                                        <Border Grid.Column="2"
+                                                                CornerRadius="4"
+                                                                Padding="6,1"
+                                                                Margin="6,0,0,0"
+                                                                BorderThickness="1"
+                                                                VerticalAlignment="Center">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Background" Value="#143020"/>
+                                                                    <Setter Property="BorderBrush" Value="#166534"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding ReleaseTypeBadge}" Value="Beta">
+                                                                            <Setter Property="Background" Value="#332712"/>
+                                                                            <Setter Property="BorderBrush" Value="#854D0E"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding ReleaseTypeBadge}" Value="Alpha">
+                                                                            <Setter Property="Background" Value="#381418"/>
+                                                                            <Setter Property="BorderBrush" Value="#991B1B"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <TextBlock Text="{Binding ReleaseTypeBadge}" FontSize="10">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="#86EFAC"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding ReleaseTypeBadge}" Value="Beta">
+                                                                                <Setter Property="Foreground" Value="#FCD34D"/>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding ReleaseTypeBadge}" Value="Alpha">
+                                                                                <Setter Property="Foreground" Value="#FCA5A5"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Border>
+                                                    </Grid>
+
+                                                    <!-- Compact MC Version Pill + Required Dependency Pill + File Size -->
+                                                    <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                                        <Border Background="#17253D"
+                                                                CornerRadius="4"
+                                                                Padding="6,1"
+                                                                Margin="0,0,6,0"
+                                                                VerticalAlignment="Center">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding PrimaryMcVersionBadge}" Value="">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <TextBlock Text="{Binding PrimaryMcVersionBadge}"
+                                                                       FontSize="10.5"
+                                                                       Foreground="#93C5FD"/>
+                                                        </Border>
+
+                                                        <!-- Required Dependencies Pill -->
+                                                        <Border Background="#2E2210"
+                                                                BorderBrush="#784C12"
+                                                                BorderThickness="1"
+                                                                CornerRadius="4"
+                                                                Padding="6,1"
+                                                                Margin="0,0,6,0"
+                                                                VerticalAlignment="Center"
+                                                                ToolTip="{Binding DependencyTooltip}">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding HasRequiredDependencies}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <TextBlock Text="{Binding DependencyBadgeText}"
+                                                                       FontSize="10"
+                                                                       Foreground="#FBBF24"/>
+                                                        </Border>
+
+                                                        <TextBlock Text="{Binding SizeText}"
+                                                                   FontSize="11"
+                                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                                   VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+
+                                                <!-- Download / Installed / Web Action Button -->
+                                                <Button Grid.Column="1"
+                                                        Content="{Binding ActionButtonText}"
+                                                        Height="28"
+                                                        MinWidth="68"
+                                                        Padding="10,0"
+                                                        FontSize="11.5"
+                                                        FontWeight="SemiBold"
+                                                        VerticalAlignment="Center"
+                                                        Cursor="Hand"
+                                                        Click="ModDexDownloadFileButton_Click">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button">
+                                                            <Setter Property="Background" Value="#16A34A"/>
+                                                            <Setter Property="Foreground" Value="White"/>
+                                                            <Setter Property="BorderBrush" Value="#16A34A"/>
+                                                            <Setter Property="BorderThickness" Value="1"/>
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="Button">
+                                                                        <Border x:Name="Bd"
+                                                                                Background="{TemplateBinding Background}"
+                                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                                                CornerRadius="7"
+                                                                                Padding="{TemplateBinding Padding}">
+                                                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter TargetName="Bd" Property="Opacity" Value="0.88"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsPressed" Value="True">
+                                                                                <Setter TargetName="Bd" Property="Opacity" Value="0.75"/>
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsEnabled" Value="False">
+                                                                                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CanDirectDownload}" Value="False">
+                                                                    <Setter Property="Background" Value="#252A34"/>
+                                                                    <Setter Property="BorderBrush" Value="#343B48"/>
+                                                                    <Setter Property="Foreground" Value="#D1D5DB"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsInstalledLocally}" Value="True">
+                                                                    <Setter Property="Background" Value="#172A20"/>
+                                                                    <Setter Property="BorderBrush" Value="#245338"/>
+                                                                    <Setter Property="Foreground" Value="#86EFAC"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Subtle Compliance Footer -->
+            <TextBlock x:Name="ModDexComplianceHintText"
+                       Grid.Row="2"
+                       Text="数据来源：ModDex API v2 · Modrinth API v2（SHA-1 校验直链，仅下载资源，不含游戏本体）"
+                       FontSize="10.5"
+                       Foreground="#6B7280"
+                       HorizontalAlignment="Right"
+                       Margin="0,2,4,2"/>
         </Grid>
 
         <!-- Bottom Action Bar -->

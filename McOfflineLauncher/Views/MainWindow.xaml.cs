@@ -2,11 +2,13 @@ using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net.Http;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using McOfflineLauncher.Models;
 using McOfflineLauncher.Services;
@@ -24,23 +26,45 @@ public partial class MainWindow : Window
     private readonly LaunchArgumentBuilder _launchBuilder = new();
     private readonly GameProcessRunner _processRunner = new();
     private readonly ContentManagerService _contentManager = new();
+    private readonly ModDexClient _modDexClient = new();
+    private readonly ChineseModDictionary _zhDict = new();
 
     private readonly ObservableCollection<VersionSummary> _versions = [];
     private readonly ObservableCollection<JavaInfo> _javas = [];
     private readonly ObservableCollection<string> _recentPlayers = [];
     private readonly ObservableCollection<ContentItem> _filteredContentItems = [];
+    private readonly ObservableCollection<ContentItem> _ignoredUpdateItems = [];
+    private readonly ObservableCollection<ModDexProject> _modDexProjects = [];
+    private readonly ObservableCollection<ModDexFile> _modDexFiles = [];
     private readonly ConcurrentQueue<string> _pendingLogs = new();
     private readonly Queue<string> _logRingBuffer = new();
+    private readonly List<string> _consoleHistory = [];
+    private int _consoleHistoryIndex = -1;
     private readonly DispatcherTimer _logFlushTimer;
 
     private List<ContentItem> _currentCategoryItems = [];
     private ContentCategory _activeCategory = ContentCategory.Mods;
+    private int _contentStatusFilter; // 0 = All, 1 = Enabled, 2 = Disabled
+    private OnlineContentType _activeOnlineType = OnlineContentType.Mod;
+    private ModDexProject? _selectedModDexProject;
+    private int _modDexCurrentPage = 1;
+    private int _modDexLastPage = 1;
+    private bool _modDexHasLoadedOnce;
+    private bool _isUpdatingOnlineUi;
+    private bool _isDownloadingMod;
+    private string? _lastSyncedVersionName;
+    private CancellationTokenSource? _modDexSearchCts;
+    private CancellationTokenSource? _modDexFilesCts;
+    private CancellationTokenSource? _modUpdateCheckCts;
+    private bool _isUpdatingLocalMod;
     private LauncherConfig _config = new();
     private string _lastGameDirectory = string.Empty;
     private bool _isInitializing = true;
     private bool _isProgrammaticJavaChange;
     private bool _isUpdatingPlayerList;
     private bool _isLaunching;
+    private bool _lastLaunchWasDemo;
+    private readonly DateTimeOffset _launcherStartedAtUtc = DateTimeOffset.UtcNow;
 
     public MainWindow()
     {
@@ -51,8 +75,13 @@ public partial class MainWindow : Window
         PlayerNameComboBox.ItemsSource = _recentPlayers;
         MemoryOptComboBox.ItemsSource = MemoryOptimizationProvider.GetUiOptions();
         ContentItemsControl.ItemsSource = _filteredContentItems;
-        SetActiveNav(showContent: false);
+        IgnoredUpdatesItemsControl.ItemsSource = _ignoredUpdateItems;
+        ModDexProjectsListBox.ItemsSource = _modDexProjects;
+        ModDexFilesItemsControl.ItemsSource = _modDexFiles;
+        SetActiveNav(0);
         UpdateCategoryButtonStyles();
+        UpdateContentStatusFilterStyles();
+        UpdateOnlineCategoryUi();
 
         _processRunner.LogReceived += EnqueueLog;
         _processRunner.ProcessExited += OnGameProcessExited;
@@ -96,10 +125,12 @@ public partial class MainWindow : Window
         IsolationCheckBox.IsChecked = _config.VersionIsolation;
         UseJavawRadio.IsChecked = _config.UseJavaw;
         UseJavaRadio.IsChecked = !_config.UseJavaw;
+        EnableFarLandsCheckBox.IsChecked = _config.EnableFarLands;
 
         UpdateUuidPreview();
         UpdateMemoryOptimizationHint();
         UpdateAdvancedSummary();
+        UpdateExperimentalSummary();
         RefreshVersions(_config.SelectedVersion);
 
         _isInitializing = false;
@@ -112,6 +143,9 @@ public partial class MainWindow : Window
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
         _logFlushTimer.Stop();
+        _modDexSearchCts?.Cancel();
+        _modDexFilesCts?.Cancel();
+        _modDexClient.Dispose();
         CommitPlayerNameToHistory(PlayerNameComboBox.Text, saveImmediately: false);
         SaveCurrentConfig();
     }
@@ -282,6 +316,103 @@ public partial class MainWindow : Window
         {
             JavaWarningBanner.Visibility = Visibility.Collapsed;
         }
+
+        UpdateLaunchHeroSummary();
+    }
+
+    private void UpdateLaunchHeroSummary()
+    {
+        if (LaunchHeroVersionText is null)
+        {
+            return;
+        }
+
+        var version = VersionComboBox?.SelectedItem as VersionSummary;
+        var java = JavaComboBox?.SelectedItem as JavaInfo;
+        string player = (PlayerNameComboBox?.Text ?? string.Empty).Trim();
+        int memMb = MemorySlider is not null ? (int)MemorySlider.Value : 2048;
+        bool isolated = IsolationCheckBox?.IsChecked == true;
+
+        LaunchHeroAvatarText.Text = string.IsNullOrWhiteSpace(player)
+            ? "M"
+            : player[0].ToString().ToUpperInvariant();
+        LaunchHeroPlayerText.Text = string.IsNullOrWhiteSpace(player) ? "玩家：未填写" : $"玩家：{player}";
+
+        if (version is not null)
+        {
+            LaunchHeroVersionText.Text = version.Name;
+            LaunchHeroLoaderText.Text = version.LoaderDisplayName;
+            LaunchHeroLoaderPill.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            LaunchHeroVersionText.Text = "未选择游戏版本";
+            LaunchHeroLoaderPill.Visibility = Visibility.Collapsed;
+        }
+
+        if (java is not null)
+        {
+            bool mismatch = version is not null && java.MajorVersion > 0 && java.MajorVersion != version.RequiredJavaMajor;
+            LaunchHeroJavaText.Text = mismatch
+                ? $"Java {java.MajorVersion}（需 {version!.RequiredJavaMajor}）"
+                : $"Java {java.MajorVersion}";
+            LaunchHeroJavaPill.Background = mismatch
+                ? new SolidColorBrush(Color.FromRgb(43, 33, 17))
+                : new SolidColorBrush(Color.FromRgb(23, 42, 32));
+            LaunchHeroJavaText.Foreground = mismatch
+                ? new SolidColorBrush(Color.FromRgb(251, 191, 36))
+                : new SolidColorBrush(Color.FromRgb(134, 239, 172));
+        }
+        else
+        {
+            LaunchHeroJavaText.Text = "未选择 Java";
+            LaunchHeroJavaPill.Background = new SolidColorBrush(Color.FromRgb(43, 33, 17));
+            LaunchHeroJavaText.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+        }
+
+        var gcMode = GetSelectedMemoryOptimizationMode();
+        string gcTag = gcMode switch
+        {
+            MemoryOptimizationMode.ZgcLowLatency => "ZGC",
+            MemoryOptimizationMode.G1Gc => "G1GC",
+            MemoryOptimizationMode.Off => "默认 GC",
+            _ => (java?.MajorVersion ?? 0) >= 21 ? "自动 ZGC" : "自动 G1GC"
+        };
+        LaunchHeroMemText.Text = $"{memMb} MB · {gcTag}";
+        LaunchHeroScopeText.Text = isolated ? "独立版本隔离" : "共享目录";
+    }
+
+    private async void LaunchQuickModsButton_Click(object sender, RoutedEventArgs e)
+    {
+        _activeCategory = ContentCategory.Mods;
+        UpdateCategoryButtonStyles();
+        SetActiveNav(1);
+        await RefreshContentAsync();
+    }
+
+    private void LaunchQuickOpenDirButton_Click(object sender, RoutedEventArgs e)
+    {
+        string gameDir = GetEffectiveGameDirectoryForLogs();
+        if (string.IsNullOrWhiteSpace(gameDir))
+        {
+            MessageBox.Show(this, "请先选择有效的 .minecraft 目录。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(gameDir);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{gameDir}\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"无法打开目录：{ex.Message}", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void UpdateUuidPreview(string? overrideName = null)
@@ -306,6 +437,8 @@ public partial class MainWindow : Window
         {
             UuidPreviewText.Text = string.Empty;
         }
+
+        UpdateLaunchHeroSummary();
     }
 
     private void SyncPlayerHistoryUi(string currentText)
@@ -375,8 +508,27 @@ public partial class MainWindow : Window
         _config.OptimizeMemoryBeforeLaunch = PreLaunchMemOptCheckBox?.IsChecked == true;
         _config.VersionIsolation = IsolationCheckBox.IsChecked == true;
         _config.UseJavaw = UseJavawRadio.IsChecked == true;
+        _config.EnableFarLands = EnableFarLandsCheckBox?.IsChecked == true;
 
         _configService.Save(_config);
+    }
+
+    private void UpdateExperimentalSummary()
+    {
+        if (ExperimentalSummaryText is null)
+        {
+            return;
+        }
+
+        ExperimentalSummaryText.Text = EnableFarLandsCheckBox?.IsChecked == true
+            ? "（已开启：边界之地）"
+            : string.Empty;
+    }
+
+    private void ExperimentalSetting_Changed(object sender, RoutedEventArgs e)
+    {
+        UpdateExperimentalSummary();
+        SaveCurrentConfig();
     }
 
     private static int ParsePositiveInt(string? raw, int fallback) =>
@@ -450,6 +602,7 @@ public partial class MainWindow : Window
         }
 
         MemoryOptHintText.Text = text;
+        UpdateLaunchHeroSummary();
     }
 
     private async void BrowseMcDirButton_Click(object sender, RoutedEventArgs e)
@@ -669,10 +822,21 @@ public partial class MainWindow : Window
 
     private void SettingControl_Changed(object sender, RoutedEventArgs e)
     {
+        UpdateLaunchHeroSummary();
         SaveCurrentConfig();
     }
 
     private async void LaunchButton_Click(object sender, RoutedEventArgs e)
+    {
+        await LaunchGameAsync(demoMode: false);
+    }
+
+    private async void LaunchDemoButton_Click(object sender, RoutedEventArgs e)
+    {
+        await LaunchGameAsync(demoMode: true);
+    }
+
+    private async Task LaunchGameAsync(bool demoMode)
     {
         if (_isLaunching || _processRunner.IsRunning)
         {
@@ -726,7 +890,13 @@ public partial class MainWindow : Window
         SaveCurrentConfig();
 
         _isLaunching = true;
-        UpdateRunningUiState(isRunning: true, badgeText: "正在准备启动...", statusText: "正在解析版本配置、校验文件并解压原生库...");
+        _lastLaunchWasDemo = demoMode;
+        UpdateRunningUiState(
+            isRunning: true,
+            badgeText: demoMode ? "正在准备试玩模式..." : "正在准备启动...",
+            statusText: demoMode
+                ? "正在以试玩模式（--demo）解析版本配置、校验文件并解压原生库..."
+                : "正在解析版本配置、校验文件并解压原生库...");
 
         var request = new LaunchRequest
         {
@@ -741,14 +911,25 @@ public partial class MainWindow : Window
             UseCustomResolution = CustomResolutionCheckBox.IsChecked == true,
             WindowWidth = ParsePositiveInt(WindowWidthTextBox.Text, 1280),
             WindowHeight = ParsePositiveInt(WindowHeightTextBox.Text, 720),
-            VersionIsolation = IsolationCheckBox.IsChecked == true
+            VersionIsolation = IsolationCheckBox.IsChecked == true,
+            DemoMode = demoMode,
+            EnableFarLands = EnableFarLandsCheckBox?.IsChecked == true
         };
 
         try
         {
             var memOptPreview = MemoryOptimizationProvider.Build(request.MemoryOptimization, request.MemoryMb, request.Java.MajorVersion);
-            EnqueueLog($"========== 准备启动：{request.VersionName} ==========");
+            string modeTag = demoMode ? "（试玩模式 --demo）" : string.Empty;
+            EnqueueLog($"========== 准备启动：{request.VersionName}{modeTag} ==========");
             EnqueueLog($"[启动器] 玩家：{request.PlayerName} | 内存：{request.MemoryMb} MB | 内存优化：{memOptPreview.EffectiveSummary} | 版本隔离：{(request.VersionIsolation ? "开启" : "关闭")}");
+            if (demoMode)
+            {
+                EnqueueLog("[启动器] 实验性启动模式：已附加官方试玩参数 --demo");
+            }
+            if (request.EnableFarLands)
+            {
+                EnqueueLog("[启动器] 实验性选项：已开启边界之地（-DMC_DEBUG_ENABLED=true -DMC_DEBUG_ENABLE_FARLANDS=true）");
+            }
             EnqueueLog($"[启动器] Java：{request.Java.GetExecutablePath(request.UseJavaw)} (Java {request.Java.MajorVersion}, {request.Java.Architecture})");
 
             LaunchPlan plan = await Task.Run(() => _launchBuilder.Build(request));
@@ -786,21 +967,41 @@ public partial class MainWindow : Window
 
             EnqueueLog($"[启动器] 主类：{plan.MainClass}");
             EnqueueLog($"[启动器] 游戏目录：{plan.GameDirectory}");
-            EnqueueLog($"[启动器] 正在解压原生库（{plan.NativeJars.Count} 个）到：{plan.NativesDirectory}");
 
-            var nativeWarnings = await Task.Run(() =>
+            var (primaryExtract, mirrorExtract) = await Task.Run(() =>
             {
-                var warns = NativesExtractor.ExtractAll(plan.NativeJars, plan.NativesDirectory);
+                var primary = NativesExtractor.ExtractAllWithResult(plan.NativeJars, plan.NativesDirectory);
+                NativesExtractResult? mirror = null;
                 if (!string.Equals(plan.NativeRuntimeDirectory, plan.NativesDirectory, StringComparison.OrdinalIgnoreCase))
                 {
-                    warns.Add($"检测到当前系统 ANSI 代码页无法直接编码原生库路径，已同步镜像至兼容目录：{plan.NativeRuntimeDirectory}");
-                    warns.AddRange(NativesExtractor.ExtractAll(plan.NativeJars, plan.NativeRuntimeDirectory));
+                    mirror = NativesExtractor.ExtractAllWithResult(plan.NativeJars, plan.NativeRuntimeDirectory);
                 }
-                return warns;
+                return (primary, mirror);
             });
-            foreach (string warn in nativeWarnings)
+
+            if (primaryExtract.SkippedFromCache)
+            {
+                EnqueueLog($"[启动器] 原生库指纹一致且完整（{primaryExtract.DllCount} 个 DLL），已秒跳过重复解压：{plan.NativesDirectory}");
+            }
+            else
+            {
+                EnqueueLog($"[启动器] 已解压原生库（{plan.NativeJars.Count} 个包 → {primaryExtract.DllCount} 个 DLL）并写入指纹缓存：{plan.NativesDirectory}");
+            }
+
+            foreach (string warn in primaryExtract.Warnings)
             {
                 EnqueueLog($"[原生库警告] {warn}");
+            }
+
+            if (mirrorExtract is not null)
+            {
+                EnqueueLog(mirrorExtract.SkippedFromCache
+                    ? $"[启动器] 兼容代码页镜像原生库指纹一致（{mirrorExtract.DllCount} 个 DLL），已跳过解压：{plan.NativeRuntimeDirectory}"
+                    : $"[启动器] 检测到非 UTF-8 系统代码页，已同步镜像原生库（{mirrorExtract.DllCount} 个 DLL）：{plan.NativeRuntimeDirectory}");
+                foreach (string warn in mirrorExtract.Warnings)
+                {
+                    EnqueueLog($"[原生库警告] {warn}");
+                }
             }
 
             bool preferHighPerfGpu = PreferHighPerfGpuCheckBox.IsChecked == true;
@@ -835,8 +1036,10 @@ public partial class MainWindow : Window
             EnqueueLog($"[启动器] 进程已启动（PID: {pid}）。");
             UpdateRunningUiState(
                 isRunning: true,
-                badgeText: $"运行中 (PID {pid})",
-                statusText: $"游戏正在运行（{request.VersionName}，PID {pid}）...");
+                badgeText: demoMode ? $"试玩运行中 (PID {pid})" : $"运行中 (PID {pid})",
+                statusText: demoMode
+                    ? $"游戏正在以试玩模式运行（{request.VersionName}，PID {pid}）..."
+                    : $"游戏正在运行（{request.VersionName}，PID {pid}）...");
 
             if (MinimizeOnLaunchCheckBox.IsChecked == true)
             {
@@ -856,6 +1059,7 @@ public partial class MainWindow : Window
             if (!_processRunner.IsRunning)
             {
                 LaunchButton.IsEnabled = true;
+                LaunchDemoButton.IsEnabled = true;
                 KillButton.Visibility = Visibility.Collapsed;
             }
         }
@@ -1039,6 +1243,7 @@ public partial class MainWindow : Window
     private void UpdateRunningUiState(bool isRunning, string badgeText, string statusText, bool isErrorBadge = false)
     {
         LaunchButton.IsEnabled = !isRunning;
+        LaunchDemoButton.IsEnabled = !isRunning;
         LaunchButton.Content = isRunning ? "游戏运行中..." : "启动游戏";
         KillButton.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
 
@@ -1126,36 +1331,221 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void LogConsoleSendButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ExecuteConsoleInputAsync();
+    }
+
+    private async void LogConsoleInputTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            await ExecuteConsoleInputAsync();
+            return;
+        }
+
+        if (e.Key == Key.Up && _consoleHistory.Count > 0)
+        {
+            e.Handled = true;
+            if (_consoleHistoryIndex < 0)
+            {
+                _consoleHistoryIndex = _consoleHistory.Count - 1;
+            }
+            else if (_consoleHistoryIndex > 0)
+            {
+                _consoleHistoryIndex--;
+            }
+
+            LogConsoleInputTextBox.Text = _consoleHistory[_consoleHistoryIndex];
+            LogConsoleInputTextBox.CaretIndex = LogConsoleInputTextBox.Text.Length;
+            return;
+        }
+
+        if (e.Key == Key.Down && _consoleHistory.Count > 0)
+        {
+            e.Handled = true;
+            if (_consoleHistoryIndex >= 0 && _consoleHistoryIndex < _consoleHistory.Count - 1)
+            {
+                _consoleHistoryIndex++;
+                LogConsoleInputTextBox.Text = _consoleHistory[_consoleHistoryIndex];
+                LogConsoleInputTextBox.CaretIndex = LogConsoleInputTextBox.Text.Length;
+            }
+            else
+            {
+                _consoleHistoryIndex = -1;
+                LogConsoleInputTextBox.Clear();
+            }
+        }
+    }
+
+    private async Task ExecuteConsoleInputAsync()
+    {
+        string raw = (LogConsoleInputTextBox.Text ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            return;
+        }
+
+        LogConsoleInputTextBox.Clear();
+        if (_consoleHistory.Count == 0 || !string.Equals(_consoleHistory[^1], raw, StringComparison.Ordinal))
+        {
+            _consoleHistory.Add(raw);
+            if (_consoleHistory.Count > 50)
+            {
+                _consoleHistory.RemoveAt(0);
+            }
+        }
+        _consoleHistoryIndex = -1;
+
+        EnqueueLog($"> {raw}");
+
+        string lower = raw.ToLowerInvariant();
+        if (lower is "clear" or "cls")
+        {
+            ClearLogButton_Click(this, new RoutedEventArgs());
+            return;
+        }
+
+        if (lower == "help")
+        {
+            EnqueueLog("[控制台] 内置指令：help（帮助） | status（当前状态） | uptime（运行时长） | stop（停止游戏） | restart（重启游戏） | clear / cls（清空日志）");
+            EnqueueLog("[控制台] 游戏运行时输入任意其他文本将直接写入游戏进程标准输入（stdin）。");
+            return;
+        }
+
+        if (lower == "status")
+        {
+            var ver = VersionComboBox.SelectedItem as VersionSummary;
+            var java = JavaComboBox.SelectedItem as JavaInfo;
+            string runState = _processRunner.IsRunning ? $"运行中 (PID {_processRunner.CurrentProcessId})" : "未运行";
+            EnqueueLog($"[控制台] 状态：{runState} | 版本：{ver?.Name ?? "未选择"} | Java：{(java is not null ? $"Java {java.MajorVersion}" : "未选择")} | 内存：{(int)MemorySlider.Value} MB");
+            return;
+        }
+
+        if (lower == "uptime")
+        {
+            string launcherUp = FormatDuration(DateTimeOffset.UtcNow - _launcherStartedAtUtc);
+            var gameUp = _processRunner.Uptime;
+            if (gameUp.HasValue)
+            {
+                EnqueueLog($"[控制台] 游戏已运行：{FormatDuration(gameUp.Value)}（PID {_processRunner.CurrentProcessId}） | 启动器已运行：{launcherUp}");
+            }
+            else
+            {
+                EnqueueLog($"[控制台] 游戏当前未运行 | 启动器已运行：{launcherUp}");
+            }
+            return;
+        }
+
+        if (lower == "stop")
+        {
+            if (_processRunner.TryKill())
+            {
+                EnqueueLog("[控制台] 已请求停止游戏进程。");
+            }
+            else
+            {
+                EnqueueLog("[控制台] 当前没有正在运行的游戏进程。");
+            }
+            return;
+        }
+
+        if (lower == "restart")
+        {
+            if (_isLaunching)
+            {
+                EnqueueLog("[控制台] 游戏正在启动中，请稍后再试。");
+                return;
+            }
+
+            if (_processRunner.IsRunning)
+            {
+                EnqueueLog("[控制台] 正在停止当前游戏进程以准备重启...");
+                _processRunner.TryKill();
+
+                for (int i = 0; i < 50 && _processRunner.IsRunning; i++)
+                {
+                    await Task.Delay(100);
+                }
+
+                if (_processRunner.IsRunning)
+                {
+                    EnqueueLog("[控制台] 等待旧进程退出超时，已取消自动重启。");
+                    return;
+                }
+
+                EnqueueLog("[控制台] 旧进程已退出，正在重新启动...");
+                await LaunchGameAsync(demoMode: _lastLaunchWasDemo);
+            }
+            else
+            {
+                EnqueueLog("[控制台] 当前未在运行，直接启动当前选中版本...");
+                await LaunchGameAsync(demoMode: false);
+            }
+            return;
+        }
+
+        if (!_processRunner.IsRunning)
+        {
+            EnqueueLog("[控制台] 游戏当前未在运行，无法发送到进程 stdin（输入 help 查看内置指令）。");
+            return;
+        }
+
+        bool sent = await _processRunner.TrySendInputAsync(raw);
+        if (!sent)
+        {
+            EnqueueLog("[控制台] 写入进程标准输入失败，进程可能已退出。");
+        }
+    }
+
+    private static string FormatDuration(TimeSpan span)
+    {
+        if (span < TimeSpan.Zero)
+        {
+            span = TimeSpan.Zero;
+        }
+
+        return span.TotalDays >= 1
+            ? $"{(int)span.TotalDays}天 {span.Hours:D2}:{span.Minutes:D2}:{span.Seconds:D2}"
+            : $"{(int)span.TotalHours:D2}:{span.Minutes:D2}:{span.Seconds:D2}";
+    }
+
     #region Content Manager (Mods / Resource Packs / Shader Packs)
 
-    private void SetActiveNav(bool showContent)
+    private void SetActiveNav(int tabIndex)
     {
-        LaunchViewPanel.Visibility = showContent ? Visibility.Collapsed : Visibility.Visible;
-        ContentViewPanel.Visibility = showContent ? Visibility.Visible : Visibility.Collapsed;
+        LaunchViewPanel.Visibility = tabIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ContentViewPanel.Visibility = tabIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        ModDexViewPanel.Visibility = tabIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
 
         var activeBg = new SolidColorBrush(Color.FromRgb(22, 163, 74));
         var inactiveBg = Brushes.Transparent;
         var activeFg = Brushes.White;
         var inactiveFg = new SolidColorBrush(Color.FromRgb(156, 163, 175));
 
-        NavLaunchButton.Background = showContent ? inactiveBg : activeBg;
-        NavLaunchButton.Foreground = showContent ? inactiveFg : activeFg;
-        NavContentButton.Background = showContent ? activeBg : inactiveBg;
-        NavContentButton.Foreground = showContent ? activeFg : inactiveFg;
+        void StyleNav(Button btn, bool active)
+        {
+            btn.Background = active ? activeBg : inactiveBg;
+            btn.Foreground = active ? activeFg : inactiveFg;
+        }
+
+        StyleNav(NavLaunchButton, tabIndex == 0);
+        StyleNav(NavContentButton, tabIndex == 1);
+        StyleNav(NavModDexButton, tabIndex == 2);
     }
 
     private void UpdateCategoryButtonStyles()
     {
         var activeBg = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-        var activeBorder = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-        var inactiveBg = new SolidColorBrush(Color.FromRgb(37, 42, 52));
-        var inactiveBorder = new SolidColorBrush(Color.FromRgb(52, 59, 72));
+        var inactiveBg = Brushes.Transparent;
+        var activeFg = Brushes.White;
+        var inactiveFg = new SolidColorBrush(Color.FromRgb(156, 163, 175));
 
         void StyleBtn(Button btn, bool active)
         {
             btn.Background = active ? activeBg : inactiveBg;
-            btn.BorderBrush = active ? activeBorder : inactiveBorder;
-            btn.Foreground = active ? Brushes.White : new SolidColorBrush(Color.FromRgb(243, 244, 246));
+            btn.Foreground = active ? activeFg : inactiveFg;
         }
 
         StyleBtn(CatModsButton, _activeCategory == ContentCategory.Mods);
@@ -1163,16 +1553,74 @@ public partial class MainWindow : Window
         StyleBtn(CatShaderPacksButton, _activeCategory == ContentCategory.ShaderPacks);
     }
 
+    private void UpdateContentStatusFilterStyles()
+    {
+        var activeBg = new SolidColorBrush(Color.FromRgb(37, 42, 52));
+        var inactiveBg = Brushes.Transparent;
+        var activeFg = Brushes.White;
+        var inactiveFg = new SolidColorBrush(Color.FromRgb(156, 163, 175));
+
+        void StyleBtn(Button btn, bool active)
+        {
+            btn.Background = active ? activeBg : inactiveBg;
+            btn.Foreground = active ? activeFg : inactiveFg;
+        }
+
+        StyleBtn(ContentFilterAllButton, _contentStatusFilter == 0);
+        StyleBtn(ContentFilterEnabledButton, _contentStatusFilter == 1);
+        StyleBtn(ContentFilterDisabledButton, _contentStatusFilter == 2);
+    }
+
+    private void ContentFilterAllButton_Click(object sender, RoutedEventArgs e)
+    {
+        _contentStatusFilter = 0;
+        UpdateContentStatusFilterStyles();
+        ApplyContentFilter();
+    }
+
+    private void ContentFilterEnabledButton_Click(object sender, RoutedEventArgs e)
+    {
+        _contentStatusFilter = 1;
+        UpdateContentStatusFilterStyles();
+        ApplyContentFilter();
+    }
+
+    private void ContentFilterDisabledButton_Click(object sender, RoutedEventArgs e)
+    {
+        _contentStatusFilter = 2;
+        UpdateContentStatusFilterStyles();
+        ApplyContentFilter();
+    }
+
     private async void NavLaunchButton_Click(object sender, RoutedEventArgs e)
     {
-        SetActiveNav(showContent: false);
+        SetActiveNav(0);
         await Task.CompletedTask;
     }
 
     private async void NavContentButton_Click(object sender, RoutedEventArgs e)
     {
-        SetActiveNav(showContent: true);
+        SetActiveNav(1);
         await RefreshContentAsync();
+    }
+
+    private async void NavModDexButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetActiveNav(2);
+        var activeVersion = VersionComboBox.SelectedItem as VersionSummary;
+        bool versionChanged = activeVersion is not null &&
+                              !string.Equals(_lastSyncedVersionName, activeVersion.Name, StringComparison.OrdinalIgnoreCase);
+
+        if (!_modDexHasLoadedOnce || versionChanged)
+        {
+            SyncModDexFiltersToActiveVersion();
+            _modDexHasLoadedOnce = true;
+            UpdateModDexTargetBanner();
+            await SearchModDexAsync(page: 1);
+            return;
+        }
+
+        UpdateModDexTargetBanner();
     }
 
     private async void CatModsButton_Click(object sender, RoutedEventArgs e)
@@ -1217,23 +1665,25 @@ public partial class MainWindow : Window
 
     private async Task RefreshContentAsync()
     {
+        _modUpdateCheckCts?.Cancel();
+        _ignoredUpdateItems.Clear();
+        IgnoredUpdatesBorder.Visibility = Visibility.Collapsed;
+
         var (mcDir, versionName, isolation, categoryDir) = GetCurrentContentContext();
+        string subDir = ContentManagerService.GetCategorySubfolderName(_activeCategory);
 
-        string scopeLabel = isolation && !string.IsNullOrWhiteSpace(versionName)
-            ? $"版本“{versionName}”（独立隔离目录）"
-            : "共享目录（未开启版本隔离）";
-        string catLabel = _activeCategory switch
+        if (string.IsNullOrWhiteSpace(categoryDir))
         {
-            ContentCategory.Mods => "Mod",
-            ContentCategory.ResourcePacks => "资源包",
-            ContentCategory.ShaderPacks => "光影包",
-            _ => "内容"
-        };
-
-        ContentTargetTitleText.Text = $"{catLabel}管理 · {scopeLabel}";
-        ContentTargetPathText.Text = string.IsNullOrWhiteSpace(categoryDir)
-            ? "请先在“启动游戏”页选择有效的 .minecraft 目录"
-            : categoryDir;
+            ContentTargetPathText.Text = "未选择 .minecraft 目录";
+            ContentTargetBadge.ToolTip = "请先在“启动游戏”页选择有效的 .minecraft 目录";
+        }
+        else
+        {
+            ContentTargetPathText.Text = isolation && !string.IsNullOrWhiteSpace(versionName)
+                ? $"目录：{versionName} / {subDir}"
+                : $"目录：{subDir}";
+            ContentTargetBadge.ToolTip = categoryDir;
+        }
 
         if (string.IsNullOrWhiteSpace(mcDir) || !Directory.Exists(mcDir))
         {
@@ -1272,6 +1722,192 @@ public partial class MainWindow : Window
         CatShaderPacksButton.Content = $"光影包 ({scanResult.Item3})";
         _currentCategoryItems = scanResult.activeList;
         ApplyContentFilter();
+
+        if (activeCat == ContentCategory.Mods && _currentCategoryItems.Count > 0)
+        {
+            _ = CheckLocalModUpdatesAsync(_currentCategoryItems);
+        }
+    }
+
+    private async Task CheckLocalModUpdatesAsync(List<ContentItem> modItems)
+    {
+        var activeVersion = VersionComboBox.SelectedItem as VersionSummary;
+        if (activeVersion is null ||
+            string.IsNullOrWhiteSpace(activeVersion.GameVersion) ||
+            string.IsNullOrWhiteSpace(activeVersion.ModLoader))
+        {
+            return;
+        }
+
+        _modUpdateCheckCts?.Cancel();
+        _modUpdateCheckCts = new CancellationTokenSource();
+        var ct = _modUpdateCheckCts.Token;
+
+        try
+        {
+            var updates = await _modDexClient.CheckModUpdatesAsync(
+                modItems,
+                activeVersion.GameVersion,
+                activeVersion.ModLoader,
+                ct);
+
+            if (ct.IsCancellationRequested || _activeCategory != ContentCategory.Mods || !ReferenceEquals(_currentCategoryItems, modItems))
+            {
+                return;
+            }
+
+            foreach (var item in modItems)
+            {
+                if (updates.TryGetValue(item, out var updateInfo))
+                {
+                    item.AvailableUpdate = updateInfo;
+                    item.IsUpdateIgnored = IsUpdateIgnoredInConfig(updateInfo.IgnoreKey);
+                }
+                else
+                {
+                    item.AvailableUpdate = null;
+                    item.IsUpdateIgnored = false;
+                }
+            }
+
+            RefreshIgnoredUpdatesPanel();
+            UpdateContentStatsText();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+            // Silently ignore offline/network errors during optional background update checks
+        }
+    }
+
+    private bool IsUpdateIgnoredInConfig(string ignoreKey) =>
+        _config.IgnoredModUpdates.Any(k => string.Equals(k, ignoreKey, StringComparison.OrdinalIgnoreCase));
+
+    private void RefreshIgnoredUpdatesPanel()
+    {
+        _ignoredUpdateItems.Clear();
+
+        if (_activeCategory == ContentCategory.Mods)
+        {
+            foreach (var item in _currentCategoryItems.Where(i => i.HasIgnoredUpdate))
+            {
+                _ignoredUpdateItems.Add(item);
+            }
+        }
+
+        IgnoredUpdatesCountText.Text = _ignoredUpdateItems.Count.ToString();
+        IgnoredUpdatesBorder.Visibility = _ignoredUpdateItems.Count > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void UpdateContentStatsText()
+    {
+        string keyword = ContentSearchTextBox?.Text?.Trim() ?? string.Empty;
+        int total = _currentCategoryItems.Count;
+        int enabledCount = _currentCategoryItems.Count(i => i.IsEnabled);
+        int disabledCount = total - enabledCount;
+        int pendingUpdates = _activeCategory == ContentCategory.Mods
+            ? _currentCategoryItems.Count(i => i.HasPendingUpdate)
+            : 0;
+
+        string updateSuffix = pendingUpdates > 0 ? $" · 可更新 {pendingUpdates} 项" : string.Empty;
+        ContentStatsText.Text = string.IsNullOrEmpty(keyword) && _contentStatusFilter == 0
+            ? $"共 {total} 项 · 已启用 {enabledCount} / 已禁用 {disabledCount}{updateSuffix}"
+            : $"当前显示 {_filteredContentItems.Count} / {total} 项{updateSuffix}";
+    }
+
+    private async void ContentItemUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.DataContext is not ContentItem item || item.AvailableUpdate is null)
+        {
+            return;
+        }
+
+        if (_isUpdatingLocalMod)
+        {
+            MessageBox.Show(this, "当前正在更新另一个 Mod，请稍候完成后再试。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var update = item.AvailableUpdate;
+        _isUpdatingLocalMod = true;
+        btn.IsEnabled = false;
+        object originalContent = btn.Content;
+        btn.Content = "更新中...";
+        ContentUpdateProgressBar.Value = 0;
+        ContentUpdateProgressBar.Visibility = Visibility.Visible;
+        BottomStatusText.Text = $"正在更新 {item.DisplayName} → {update.VersionBadge}...";
+
+        var progress = new Progress<double>(ratio =>
+        {
+            ContentUpdateProgressBar.Value = ratio * 100.0;
+            BottomStatusText.Text = $"正在更新 {item.DisplayName}（{ratio * 100.0:F0}%）...";
+        });
+
+        try
+        {
+            string savedPath = await _modDexClient.InstallModUpdateAsync(item, update, progress);
+
+            // Clean up ignore entry if user updated from the ignored dropdown
+            _config.IgnoredModUpdates.RemoveAll(k => string.Equals(k, update.IgnoreKey, StringComparison.OrdinalIgnoreCase));
+            SaveCurrentConfig();
+
+            BottomStatusText.Text = $"已更新 {item.DisplayName} 至 {update.VersionBadge}（已校验 SHA-1）";
+            EnqueueLog($"[Mod更新] {item.DisplayName} 已更新：{savedPath}");
+            await RefreshContentAsync();
+        }
+        catch (Exception ex)
+        {
+            btn.Content = originalContent;
+            BottomStatusText.Text = $"更新失败：{ex.Message}";
+            MessageBox.Show(this, $"更新 {item.DisplayName} 失败：\n{ex.Message}", "更新失败", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _isUpdatingLocalMod = false;
+            btn.IsEnabled = true;
+            ContentUpdateProgressBar.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ContentItemIgnoreUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.DataContext is not ContentItem item || item.AvailableUpdate is null)
+        {
+            return;
+        }
+
+        string key = item.AvailableUpdate.IgnoreKey;
+        if (!IsUpdateIgnoredInConfig(key))
+        {
+            _config.IgnoredModUpdates.Add(key);
+            SaveCurrentConfig();
+        }
+
+        item.IsUpdateIgnored = true;
+        RefreshIgnoredUpdatesPanel();
+        UpdateContentStatsText();
+        BottomStatusText.Text = $"已忽略 {item.DisplayName} 的更新（{item.AvailableUpdate.VersionBadge}），可在底部下拉框恢复。";
+    }
+
+    private void ContentItemUnignoreUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.DataContext is not ContentItem item || item.AvailableUpdate is null)
+        {
+            return;
+        }
+
+        string key = item.AvailableUpdate.IgnoreKey;
+        _config.IgnoredModUpdates.RemoveAll(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        SaveCurrentConfig();
+
+        item.IsUpdateIgnored = false;
+        RefreshIgnoredUpdatesPanel();
+        UpdateContentStatsText();
+        BottomStatusText.Text = $"已恢复 {item.DisplayName} 的更新提示。";
     }
 
     private void ApplyContentFilter()
@@ -1280,12 +1916,22 @@ public partial class MainWindow : Window
         _filteredContentItems.Clear();
 
         IEnumerable<ContentItem> filtered = _currentCategoryItems;
+        if (_contentStatusFilter == 1)
+        {
+            filtered = filtered.Where(item => item.IsEnabled);
+        }
+        else if (_contentStatusFilter == 2)
+        {
+            filtered = filtered.Where(item => !item.IsEnabled);
+        }
+
         if (!string.IsNullOrEmpty(keyword))
         {
             filtered = filtered.Where(item =>
                 item.DisplayName.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
                 item.FileName.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
-                item.Description.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+                item.Description.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+                item.LoaderTag.Contains(keyword, StringComparison.OrdinalIgnoreCase));
         }
 
         foreach (var item in filtered)
@@ -1295,15 +1941,162 @@ public partial class MainWindow : Window
 
         int total = _currentCategoryItems.Count;
         int enabledCount = _currentCategoryItems.Count(i => i.IsEnabled);
+        int disabledCount = total - enabledCount;
         string extHint = ContentManagerService.GetExpectedExtension(_activeCategory);
 
-        ContentStatsText.Text = string.IsNullOrEmpty(keyword)
-            ? $"共 {total} 项（已启用 {enabledCount} / 已禁用 {total - enabledCount}）· 支持直接拖入 {extHint} 文件添加"
-            : $"筛选结果：{_filteredContentItems.Count} / {total} 项";
+        ContentFilterAllButton.Content = $"全部 ({total})";
+        ContentFilterEnabledButton.Content = $"已启用 ({enabledCount})";
+        ContentFilterDisabledButton.Content = $"已禁用 ({disabledCount})";
 
-        ContentEmptyText.Visibility = _filteredContentItems.Count == 0
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        ContentEnableAllButton.IsEnabled = _currentCategoryItems.Any(i => i.CanToggle && !i.IsEnabled);
+        ContentDisableAllButton.IsEnabled = _currentCategoryItems.Any(i => i.CanToggle && i.IsEnabled);
+
+        ContentDragHintText.Text = $"支持直接拖入 {extHint} 文件添加";
+        UpdateContentStatsText();
+
+        if (_filteredContentItems.Count == 0)
+        {
+            ContentEmptyPanel.Visibility = Visibility.Visible;
+            if (total == 0)
+            {
+                string catLabel = _activeCategory switch
+                {
+                    ContentCategory.Mods => "Mod",
+                    ContentCategory.ResourcePacks => "资源包",
+                    ContentCategory.ShaderPacks => "光影包",
+                    _ => "文件"
+                };
+                ContentEmptyText.Text = $"当前目录下还没有任何{catLabel}";
+                ContentEmptySubText.Text = $"可直接拖入 {extHint} 文件、点击“+ 添加”，或前往在线下载一键获取";
+                ContentGoOnlineButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ContentEmptyText.Text = "没有匹配当前筛选条件的项";
+                ContentEmptySubText.Text = "可尝试清空搜索词或切换“全部 / 已启用 / 已禁用”状态筛选";
+                ContentGoOnlineButton.Visibility = Visibility.Collapsed;
+            }
+        }
+        else
+        {
+            ContentEmptyPanel.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ContentItemLocate_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.DataContext is not ContentItem item)
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(item.FullPath) || Directory.Exists(item.FullPath))
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"/select,\"{item.FullPath}\"",
+                    UseShellExecute = true
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"无法定位文件：{ex.Message}", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void ContentEnableAllButton_Click(object sender, RoutedEventArgs e)
+    {
+        await BatchToggleCurrentCategoryAsync(enable: true);
+    }
+
+    private async void ContentDisableAllButton_Click(object sender, RoutedEventArgs e)
+    {
+        await BatchToggleCurrentCategoryAsync(enable: false);
+    }
+
+    private async Task BatchToggleCurrentCategoryAsync(bool enable)
+    {
+        var targets = _currentCategoryItems
+            .Where(i => i.CanToggle && i.IsEnabled != enable)
+            .ToList();
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        string action = enable ? "启用" : "禁用";
+        if (targets.Count >= 5)
+        {
+            var confirm = MessageBox.Show(
+                this,
+                $"确定一键{action}当前分类下的全部 {targets.Count} 个项目吗？",
+                $"批量{action}",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes)
+            {
+                return;
+            }
+        }
+
+        int succeeded = 0;
+        var errors = new List<string>();
+        foreach (var item in targets)
+        {
+            try
+            {
+                _contentManager.SetEnabled(item, enable);
+                succeeded++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{item.DisplayName}：{ex.Message}");
+            }
+        }
+
+        BottomStatusText.Text = errors.Count == 0
+            ? $"已批量{action} {succeeded} 项。"
+            : $"已{action} {succeeded} 项，{errors.Count} 项失败。";
+
+        if (errors.Count > 0)
+        {
+            MessageBox.Show(
+                this,
+                $"部分项目{action}失败：\n\n" + string.Join(Environment.NewLine, errors.Take(8)),
+                "批量操作提示",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+
+        await RefreshContentAsync();
+    }
+
+    private async void ContentGoOnlineButton_Click(object sender, RoutedEventArgs e)
+    {
+        _activeOnlineType = _activeCategory switch
+        {
+            ContentCategory.ResourcePacks => OnlineContentType.ResourcePack,
+            ContentCategory.ShaderPacks => OnlineContentType.ShaderPack,
+            _ => OnlineContentType.Mod
+        };
+        UpdateOnlineCategoryUi();
+        SetActiveNav(2);
+
+        var activeVersion = VersionComboBox.SelectedItem as VersionSummary;
+        bool versionChanged = activeVersion is not null &&
+                              !string.Equals(_lastSyncedVersionName, activeVersion.Name, StringComparison.OrdinalIgnoreCase);
+        if (!_modDexHasLoadedOnce || versionChanged)
+        {
+            SyncModDexFiltersToActiveVersion();
+            _modDexHasLoadedOnce = true;
+        }
+
+        UpdateModDexTargetBanner();
+        await SearchModDexAsync(page: 1);
     }
 
     private async void ContentItemToggle_Click(object sender, RoutedEventArgs e)
@@ -1471,6 +2264,903 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             MessageBox.Show(this, $"无法打开文件夹：{ex.Message}", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    #endregion
+
+    #region Online Browser & Downloader (ModDex API v2 + Modrinth API v2)
+
+    private string GetCurrentOnlineTargetDirectory()
+    {
+        string mcDir = McDirTextBox.Text.Trim();
+        string? versionName = (VersionComboBox.SelectedItem as VersionSummary)?.Name;
+        bool isolation = IsolationCheckBox.IsChecked == true;
+        string gameDir = ContentManagerService.GetGameDirectory(mcDir, versionName, isolation);
+        if (string.IsNullOrWhiteSpace(gameDir))
+        {
+            return string.Empty;
+        }
+
+        return Path.Combine(gameDir, ModDexClient.GetTargetSubfolderName(_activeOnlineType));
+    }
+
+    private void UpdateOnlineCategoryUi()
+    {
+        _isUpdatingOnlineUi = true;
+        try
+        {
+            var activeBg = new SolidColorBrush(Color.FromRgb(22, 163, 74));
+            var inactiveBg = Brushes.Transparent;
+            var activeFg = Brushes.White;
+            var inactiveFg = new SolidColorBrush(Color.FromRgb(156, 163, 175));
+
+            void StyleBtn(Button btn, bool active)
+            {
+                btn.Background = active ? activeBg : inactiveBg;
+                btn.Foreground = active ? activeFg : inactiveFg;
+            }
+
+            StyleBtn(OnlineCatModButton, _activeOnlineType == OnlineContentType.Mod);
+            StyleBtn(OnlineCatResourcePackButton, _activeOnlineType == OnlineContentType.ResourcePack);
+            StyleBtn(OnlineCatShaderPackButton, _activeOnlineType == OnlineContentType.ShaderPack);
+
+            // Update loader ComboBox options according to active content category
+            ModDexLoaderComboBox.Items.Clear();
+            if (_activeOnlineType == OnlineContentType.ResourcePack)
+            {
+                ModDexLoaderComboBox.Items.Add(new ComboBoxItem { Content = "无需加载器", Tag = "all", IsSelected = true });
+                ModDexLoaderComboBox.IsEnabled = false;
+            }
+            else if (_activeOnlineType == OnlineContentType.ShaderPack)
+            {
+                ModDexLoaderComboBox.IsEnabled = true;
+                ModDexLoaderComboBox.Items.Add(new ComboBoxItem { Content = "全部光影", Tag = "all", IsSelected = true });
+                ModDexLoaderComboBox.Items.Add(new ComboBoxItem { Content = "Iris", Tag = "iris" });
+                ModDexLoaderComboBox.Items.Add(new ComboBoxItem { Content = "OptiFine", Tag = "optifine" });
+                ModDexLoaderComboBox.Items.Add(new ComboBoxItem { Content = "Canvas", Tag = "canvas" });
+            }
+            else
+            {
+                ModDexLoaderComboBox.IsEnabled = true;
+                ModDexLoaderComboBox.Items.Add(new ComboBoxItem { Content = "全部加载器", Tag = "all", IsSelected = true });
+                ModDexLoaderComboBox.Items.Add(new ComboBoxItem { Content = "Fabric", Tag = "fabric" });
+                ModDexLoaderComboBox.Items.Add(new ComboBoxItem { Content = "NeoForge", Tag = "neoforge" });
+                ModDexLoaderComboBox.Items.Add(new ComboBoxItem { Content = "Forge", Tag = "forge" });
+                ModDexLoaderComboBox.Items.Add(new ComboBoxItem { Content = "Quilt", Tag = "quilt" });
+            }
+
+            ModDexLoaderComboBox.SelectedIndex = 0;
+            if (_activeOnlineType == OnlineContentType.Mod)
+            {
+                var activeVersion = VersionComboBox?.SelectedItem as VersionSummary;
+                if (!string.IsNullOrWhiteSpace(activeVersion?.ModLoader))
+                {
+                    SelectModDexLoaderByTag(activeVersion.ModLoader);
+                }
+            }
+
+            ModDexSearchPlaceholder.Text = _activeOnlineType switch
+            {
+                OnlineContentType.Mod => "支持中英文搜索，如 钠 / 机械动力 / sodium...（留空看热门）",
+                OnlineContentType.ResourcePack => "支持中英文搜索，如 鲜活动画 / 发光矿石 / faithful...（留空看热门）",
+                OnlineContentType.ShaderPack => "支持中英文搜索，如 补全光影 / 极光 / bsl...（留空看热门）",
+                _ => "支持中英文关键词搜索（留空看热门）"
+            };
+
+            ModDexComplianceHintText.Text = _activeOnlineType switch
+            {
+                OnlineContentType.Mod => "聚合源：Modrinth 极速直连 + ModDex 后台补充 · SHA-1 校验直链",
+                OnlineContentType.ResourcePack => "数据源：Modrinth 官方 API v2 · 下载至 resourcepacks 并校验 SHA-1",
+                OnlineContentType.ShaderPack => "数据源：Modrinth 官方 API v2 · 下载至 shaderpacks 并校验 SHA-1",
+                _ => "数据源：Modrinth API v2 · ModDex API v2"
+            };
+
+            UpdateModDexTargetBanner();
+        }
+        finally
+        {
+            _isUpdatingOnlineUi = false;
+        }
+    }
+
+    private async void ModDexFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingOnlineUi || _isInitializing || !_modDexHasLoadedOnce)
+        {
+            return;
+        }
+
+        if (ModDexViewPanel.Visibility == Visibility.Visible)
+        {
+            await SearchModDexAsync(page: 1);
+        }
+    }
+
+    private async void OnlineCatModButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeOnlineType == OnlineContentType.Mod) return;
+        _activeOnlineType = OnlineContentType.Mod;
+        UpdateOnlineCategoryUi();
+        await SearchModDexAsync(page: 1);
+    }
+
+    private async void OnlineCatResourcePackButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeOnlineType == OnlineContentType.ResourcePack) return;
+        _activeOnlineType = OnlineContentType.ResourcePack;
+        UpdateOnlineCategoryUi();
+        await SearchModDexAsync(page: 1);
+    }
+
+    private async void OnlineCatShaderPackButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeOnlineType == OnlineContentType.ShaderPack) return;
+        _activeOnlineType = OnlineContentType.ShaderPack;
+        UpdateOnlineCategoryUi();
+        await SearchModDexAsync(page: 1);
+    }
+
+    private void UpdateModDexTargetBanner()
+    {
+        string targetDir = GetCurrentOnlineTargetDirectory();
+        var activeVersion = VersionComboBox.SelectedItem as VersionSummary;
+        string? versionName = activeVersion?.Name;
+        bool isolation = IsolationCheckBox.IsChecked == true;
+        string subDir = ModDexClient.GetTargetSubfolderName(_activeOnlineType);
+
+        if (string.IsNullOrWhiteSpace(targetDir))
+        {
+            ModDexTargetPathText.Text = "未选择 .minecraft 目录";
+            ModDexTargetBadge.ToolTip = "请先在“启动游戏”页选择有效的 .minecraft 目录";
+        }
+        else
+        {
+            ModDexTargetPathText.Text = isolation && !string.IsNullOrWhiteSpace(versionName)
+                ? $"保存至：{versionName} / {subDir}"
+                : $"保存至：{subDir}";
+            ModDexTargetBadge.ToolTip = targetDir;
+        }
+
+        UpdateModDexMatchButtonUi();
+    }
+
+    private void SelectModDexLoaderByTag(string? loaderTag)
+    {
+        string target = string.IsNullOrWhiteSpace(loaderTag) ? "all" : loaderTag.Trim();
+        for (int i = 0; i < ModDexLoaderComboBox.Items.Count; i++)
+        {
+            if (ModDexLoaderComboBox.Items[i] is ComboBoxItem item &&
+                string.Equals(item.Tag as string, target, StringComparison.OrdinalIgnoreCase))
+            {
+                ModDexLoaderComboBox.SelectedIndex = i;
+                return;
+            }
+        }
+
+        if (ModDexLoaderComboBox.Items.Count > 0)
+        {
+            ModDexLoaderComboBox.SelectedIndex = 0;
+        }
+    }
+
+    private void SyncModDexFiltersToActiveVersion()
+    {
+        var activeVersion = VersionComboBox.SelectedItem as VersionSummary;
+        if (activeVersion is null)
+        {
+            return;
+        }
+
+        _lastSyncedVersionName = activeVersion.Name;
+        _isUpdatingOnlineUi = true;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(activeVersion.GameVersion))
+            {
+                ModDexMcVersionTextBox.Text = activeVersion.GameVersion;
+            }
+
+            if (_activeOnlineType == OnlineContentType.Mod)
+            {
+                SelectModDexLoaderByTag(activeVersion.ModLoader);
+            }
+        }
+        finally
+        {
+            _isUpdatingOnlineUi = false;
+        }
+
+        UpdateModDexMatchButtonUi();
+    }
+
+    private void UpdateModDexMatchButtonUi()
+    {
+        if (ModDexMatchCurrentButton is null)
+        {
+            return;
+        }
+
+        var activeVersion = VersionComboBox?.SelectedItem as VersionSummary;
+        string label = activeVersion?.SmartMatchLabel ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            ModDexMatchCurrentButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ModDexMatchCurrentButton.Visibility = Visibility.Visible;
+
+        string currentMc = ModDexMcVersionTextBox?.Text?.Trim() ?? string.Empty;
+        string currentLoader = GetSelectedModDexLoader() ?? "all";
+        bool mcMatches = string.IsNullOrWhiteSpace(activeVersion!.GameVersion) ||
+                         string.Equals(currentMc, activeVersion.GameVersion, StringComparison.OrdinalIgnoreCase);
+        bool loaderMatches = _activeOnlineType != OnlineContentType.Mod ||
+                             string.IsNullOrWhiteSpace(activeVersion.ModLoader) ||
+                             string.Equals(currentLoader, activeVersion.ModLoader, StringComparison.OrdinalIgnoreCase);
+
+        if (mcMatches && loaderMatches)
+        {
+            ModDexMatchCurrentButton.Content = $"✓ 已适配 {label}";
+            ModDexMatchCurrentButton.Background = new SolidColorBrush(Color.FromRgb(20, 48, 32));
+            ModDexMatchCurrentButton.BorderBrush = new SolidColorBrush(Color.FromRgb(34, 134, 72));
+            ModDexMatchCurrentButton.Foreground = new SolidColorBrush(Color.FromRgb(134, 239, 172));
+        }
+        else
+        {
+            ModDexMatchCurrentButton.Content = $"✦ 适配 {label}";
+            ModDexMatchCurrentButton.Background = new SolidColorBrush(Color.FromRgb(37, 42, 52));
+            ModDexMatchCurrentButton.BorderBrush = new SolidColorBrush(Color.FromRgb(52, 59, 72));
+            ModDexMatchCurrentButton.Foreground = new SolidColorBrush(Color.FromRgb(229, 231, 235));
+        }
+    }
+
+    private async void ModDexMatchCurrentButton_Click(object sender, RoutedEventArgs e)
+    {
+        SyncModDexFiltersToActiveVersion();
+        await SearchModDexAsync(page: 1);
+    }
+
+    private string? GetSelectedModDexLoader() =>
+        (ModDexLoaderComboBox.SelectedItem as ComboBoxItem)?.Tag as string;
+
+    private string? GetSelectedModDexSort() =>
+        (ModDexSortComboBox.SelectedItem as ComboBoxItem)?.Tag as string;
+
+    private async void ModDexSearchButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SearchModDexAsync(page: 1);
+    }
+
+    private async void ModDexSearchTextBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            await SearchModDexAsync(page: 1);
+        }
+    }
+
+    private async void ModDexPrevPageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_modDexCurrentPage > 1)
+        {
+            await SearchModDexAsync(_modDexCurrentPage - 1);
+        }
+    }
+
+    private async void ModDexNextPageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_modDexCurrentPage < _modDexLastPage)
+        {
+            await SearchModDexAsync(_modDexCurrentPage + 1);
+        }
+    }
+
+    private void ClearOnlineResultsForLoading(string statusMessage)
+    {
+        _modDexFilesCts?.Cancel();
+        _selectedModDexProject = null;
+        _modDexProjects.Clear();
+        _modDexFiles.Clear();
+        ModDexResultsStatusText.Text = statusMessage;
+        ModDexSelectedIconBorder.Visibility = Visibility.Collapsed;
+        ModDexSelectedIconImage.Source = null;
+        ModDexSelectedTitleText.Text = "正在加载列表...";
+        ModDexSelectedSummaryText.Text = "加载完成后将自动展示适配当前版本的下载项";
+        ModDexFilesStatusText.Text = string.Empty;
+        ModDexOpenWebButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void AttachChineseNames(IEnumerable<ModDexProject> projects)
+    {
+        foreach (var p in projects)
+        {
+            p.ChineseName ??= _zhDict.LookupChineseName(p.Slug, p.Name);
+        }
+    }
+
+    private async Task SearchModDexAsync(int page)
+    {
+        UpdateModDexTargetBanner();
+
+        _modDexSearchCts?.Cancel();
+        _modDexSearchCts = new CancellationTokenSource();
+        var ct = _modDexSearchCts.Token;
+
+        var activeType = _activeOnlineType;
+        string rawQuery = ModDexSearchTextBox.Text.Trim();
+        var translation = _zhDict.TranslateQueryToEnglish(rawQuery);
+        string effectiveQuery = translation.EffectiveQuery;
+
+        string catName = activeType switch
+        {
+            OnlineContentType.ResourcePack => "资源包",
+            OnlineContentType.ShaderPack => "光影包",
+            _ => "Mod"
+        };
+
+        string loadingText = string.IsNullOrEmpty(rawQuery)
+            ? $"正在加载热门{catName}..."
+            : translation.WasTranslated
+                ? $"正在搜索 “{rawQuery}”（已映射为 {effectiveQuery}）..."
+                : $"正在搜索 “{rawQuery}”...";
+
+        // Instantly clear stale list & right-hand detail panel to prevent cross-category residue
+        ClearOnlineResultsForLoading(loadingText);
+
+        ModDexSearchButton.IsEnabled = false;
+        ModDexPrevPageButton.IsEnabled = false;
+        ModDexNextPageButton.IsEnabled = false;
+
+        try
+        {
+            string? loader = GetSelectedModDexLoader();
+            string mcVer = ModDexMcVersionTextBox.Text.Trim();
+            string? sort = GetSelectedModDexSort();
+            string? effectiveMcVer = string.IsNullOrEmpty(mcVer) ? null : mcVer;
+            string? effectiveSort = string.IsNullOrEmpty(sort) ? null : sort;
+
+            string mapPrefix = translation.WasTranslated
+                ? $"“{rawQuery}”→“{effectiveQuery}” · "
+                : string.Empty;
+
+            if (activeType == OnlineContentType.Mod)
+            {
+                // Route B: Concurrent aggregation — Modrinth renders immediately (~200ms),
+                // ModDex runs in background to merge extra CurseForge-only mods & ratings.
+                var modrinthTask = _modDexClient.SearchModrinthAsync(
+                    OnlineContentType.Mod, effectiveQuery, loader, effectiveMcVer, effectiveSort, page, 15, ct);
+                var modDexTask = _modDexClient.SearchModDexSupplementAsync(
+                    effectiveQuery, loader, effectiveMcVer, effectiveSort, page, 15, ct);
+
+                ModDexPagedResponse<ModDexProject>? primaryResp = null;
+                Exception? primaryError = null;
+                try
+                {
+                    primaryResp = await modrinthTask;
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    primaryError = ex;
+                }
+
+                if (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (primaryResp is not null)
+                {
+                    AttachChineseNames(primaryResp.Data);
+                    foreach (var p in primaryResp.Data)
+                    {
+                        _modDexProjects.Add(p);
+                    }
+
+                    _modDexCurrentPage = primaryResp.Meta?.CurrentPage ?? page;
+                    _modDexLastPage = Math.Max(1, primaryResp.Meta?.LastPage ?? 1);
+                    int total = primaryResp.Meta?.Total ?? primaryResp.Data.Count;
+
+                    ModDexPageInfoText.Text = $"{_modDexCurrentPage} / {_modDexLastPage}";
+                    ModDexPrevPageButton.IsEnabled = _modDexCurrentPage > 1;
+                    ModDexNextPageButton.IsEnabled = _modDexCurrentPage < _modDexLastPage;
+                    ModDexResultsStatusText.Text = primaryResp.Data.Count == 0
+                        ? $"{mapPrefix}Modrinth 暂无结果，正在等待聚合源..."
+                        : $"{mapPrefix}共 {total:N0} 项 · 后台聚合更多源...";
+
+                    if (_modDexProjects.Count > 0)
+                    {
+                        ModDexProjectsListBox.SelectedIndex = 0;
+                    }
+                }
+
+                // Wait for background ModDex supplement and deduplicate-merge cleanly
+                try
+                {
+                    var secondaryResp = await modDexTask;
+                    if (ct.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (secondaryResp.Data.Count > 0)
+                    {
+                        AttachChineseNames(secondaryResp.Data);
+                        var newlyAdded = ModDexClient.MergeAggregatedResults(_modDexProjects, secondaryResp.Data);
+                        foreach (var extra in newlyAdded)
+                        {
+                            _modDexProjects.Add(extra);
+                        }
+
+                        if (primaryResp is null)
+                        {
+                            _modDexCurrentPage = secondaryResp.Meta?.CurrentPage ?? page;
+                            _modDexLastPage = Math.Max(1, secondaryResp.Meta?.LastPage ?? 1);
+                            ModDexPageInfoText.Text = $"{_modDexCurrentPage} / {_modDexLastPage}";
+                            ModDexPrevPageButton.IsEnabled = _modDexCurrentPage > 1;
+                            ModDexNextPageButton.IsEnabled = _modDexCurrentPage < _modDexLastPage;
+                        }
+
+                        if (_modDexProjects.Count > 0 && ModDexProjectsListBox.SelectedIndex < 0)
+                        {
+                            ModDexProjectsListBox.SelectedIndex = 0;
+                        }
+                    }
+
+                    int displayTotal = Math.Max(primaryResp?.Meta?.Total ?? 0, _modDexProjects.Count);
+                    ModDexResultsStatusText.Text = _modDexProjects.Count == 0
+                        ? BuildEmptySearchHint(rawQuery, translation)
+                        : $"{mapPrefix}共 {displayTotal:N0} 项（已聚合 Modrinth + ModDex）";
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch
+                {
+                    // If ModDex supplement timed out / failed, keep fast Modrinth results intact
+                    if (primaryResp is null)
+                    {
+                        throw primaryError ?? new HttpRequestException("在线搜索请求失败，请检查网络连接。");
+                    }
+
+                    int total = primaryResp.Meta?.Total ?? _modDexProjects.Count;
+                    ModDexResultsStatusText.Text = _modDexProjects.Count == 0
+                        ? BuildEmptySearchHint(rawQuery, translation)
+                        : $"{mapPrefix}共 {total:N0} 项（Modrinth）";
+                }
+            }
+            else
+            {
+                // ResourcePack & ShaderPack: direct fast Modrinth API v2
+                var resp = await _modDexClient.SearchModrinthAsync(
+                    activeType, effectiveQuery, loader, effectiveMcVer, effectiveSort, page, 15, ct);
+
+                if (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                AttachChineseNames(resp.Data);
+                foreach (var p in resp.Data)
+                {
+                    _modDexProjects.Add(p);
+                }
+
+                _modDexCurrentPage = resp.Meta?.CurrentPage ?? page;
+                _modDexLastPage = Math.Max(1, resp.Meta?.LastPage ?? 1);
+                int total = resp.Meta?.Total ?? resp.Data.Count;
+
+                ModDexResultsStatusText.Text = resp.Data.Count == 0
+                    ? BuildEmptySearchHint(rawQuery, translation)
+                    : $"{mapPrefix}共 {total:N0} 项";
+                ModDexPageInfoText.Text = $"{_modDexCurrentPage} / {_modDexLastPage}";
+                ModDexPrevPageButton.IsEnabled = _modDexCurrentPage > 1;
+                ModDexNextPageButton.IsEnabled = _modDexCurrentPage < _modDexLastPage;
+
+                if (_modDexProjects.Count > 0)
+                {
+                    ModDexProjectsListBox.SelectedIndex = 0;
+                }
+            }
+
+            if (_modDexProjects.Count == 0)
+            {
+                _selectedModDexProject = null;
+                _modDexFiles.Clear();
+                ModDexSelectedIconBorder.Visibility = Visibility.Collapsed;
+                ModDexSelectedIconImage.Source = null;
+                ModDexSelectedTitleText.Text = "未找到匹配项目";
+                ModDexSelectedSummaryText.Text = ChineseModDictionary.ContainsCjk(rawQuery) && !translation.WasTranslated
+                    ? "该中文词暂未收录到词典，可尝试输入英文名称或清空 MC 版本重试"
+                    : "请尝试更换关键词或放宽 MC 版本 / 加载器筛选";
+                ModDexFilesStatusText.Text = string.Empty;
+                ModDexOpenWebButton.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer search
+        }
+        catch (Exception ex)
+        {
+            ModDexResultsStatusText.Text = $"搜索失败：{ex.Message}";
+            ModDexSelectedTitleText.Text = "加载失败";
+            ModDexSelectedSummaryText.Text = ex.Message;
+            BottomStatusText.Text = $"在线请求失败：{ex.Message}";
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+            {
+                ModDexSearchButton.IsEnabled = true;
+            }
+        }
+    }
+
+    private static string BuildEmptySearchHint(string rawQuery, QueryTranslationResult translation)
+    {
+        if (ChineseModDictionary.ContainsCjk(rawQuery) && !translation.WasTranslated)
+        {
+            return $"未找到“{rawQuery}”（可尝试输入英文原名搜索）";
+        }
+        return "未找到匹配项目";
+    }
+
+    private async void ModDexProjectsListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ModDexProjectsListBox.SelectedItem is not ModDexProject project)
+        {
+            return;
+        }
+
+        _selectedModDexProject = project;
+        await LoadModDexProjectFilesAsync(project);
+    }
+
+    private async Task LoadModDexProjectFilesAsync(ModDexProject project)
+    {
+        _modDexFilesCts?.Cancel();
+        _modDexFilesCts = new CancellationTokenSource();
+        var ct = _modDexFilesCts.Token;
+
+        ModDexSelectedIconBorder.Visibility = Visibility.Visible;
+        ModDexSelectedMonogramText.Text = project.Monogram;
+        ModDexSelectedIconImage.Source = null;
+        if (project.HasIcon && Uri.TryCreate(project.LogoUrl, UriKind.Absolute, out var iconUri))
+        {
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.UriSource = iconUri;
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.EndInit();
+                ModDexSelectedIconImage.Source = bmp;
+            }
+            catch
+            {
+                // Keep monogram fallback on image load failure
+            }
+        }
+
+        ModDexSelectedTitleText.Text = project.HasChineseName
+            ? $"{project.Name} · {project.ChineseName}"
+            : project.Name;
+        ModDexSelectedSummaryText.Text = string.IsNullOrWhiteSpace(project.Summary)
+            ? project.LoadersText
+            : project.Summary;
+        ModDexFilesStatusText.Text = "正在加载版本列表...";
+        ModDexOpenWebButton.Visibility = !string.IsNullOrWhiteSpace(project.Links?.Web)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        _modDexFiles.Clear();
+
+        try
+        {
+            string? loader = GetSelectedModDexLoader();
+            string mcVer = ModDexMcVersionTextBox.Text.Trim();
+            string targetDir = GetCurrentOnlineTargetDirectory();
+
+            var resp = await _modDexClient.GetProjectFilesAsync(
+                project: project,
+                loader: loader,
+                minecraftVersion: string.IsNullOrEmpty(mcVer) ? null : mcVer,
+                installedTargetDirectory: targetDir,
+                page: 1,
+                perPage: 25,
+                cancellationToken: ct);
+
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var activeVersion = VersionComboBox.SelectedItem as VersionSummary;
+            string? recGameVer = !string.IsNullOrWhiteSpace(activeVersion?.GameVersion)
+                ? activeVersion.GameVersion
+                : (string.IsNullOrEmpty(mcVer) ? null : mcVer);
+            string? recLoader = !string.IsNullOrWhiteSpace(activeVersion?.ModLoader)
+                ? activeVersion.ModLoader
+                : loader;
+
+            ModDexClient.ApplySmartRecommendations(resp.Data, recGameVer, recLoader, project.ContentType);
+
+            foreach (var file in resp.Data)
+            {
+                _modDexFiles.Add(file);
+            }
+
+            string platformLabel = string.Equals(resp.Meta?.Platform ?? (project.HasModrinth ? "modrinth" : "curseforge"), "modrinth", StringComparison.OrdinalIgnoreCase)
+                ? "Modrinth 直链"
+                : "CurseForge 网页";
+            bool hasRec = resp.Data.Any(f => f.IsRecommended);
+            string recHint = hasRec ? " · 已置顶推荐版本" : string.Empty;
+            ModDexFilesStatusText.Text = resp.Data.Count == 0
+                ? "当前筛选条件下暂无可用版本，可放宽 MC 版本或加载器重试"
+                : $"共 {resp.Meta?.Total ?? resp.Data.Count} 个版本（{platformLabel}{recHint}）";
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            ModDexFilesStatusText.Text = $"加载版本失败：{ex.Message}";
+        }
+    }
+
+    private async void ModDexDownloadFileButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.DataContext is not ModDexFile file)
+        {
+            return;
+        }
+
+        if (!file.CanDirectDownload)
+        {
+            string? webUrl = file.PlatformUrl ?? file.DownloadUrl ?? _selectedModDexProject?.Links?.Web;
+            if (!string.IsNullOrWhiteSpace(webUrl))
+            {
+                OpenUrlInBrowser(webUrl);
+                BottomStatusText.Text = $"已在浏览器打开下载页：{file.FileName}";
+            }
+            return;
+        }
+
+        if (_isDownloadingMod)
+        {
+            MessageBox.Show(this, "当前正在下载另一个文件，请稍候完成后再试。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        string targetDir = GetCurrentOnlineTargetDirectory();
+        if (string.IsNullOrWhiteSpace(targetDir))
+        {
+            MessageBox.Show(this, "请先在“启动游戏”页选择有效的 .minecraft 目录。", "无法下载", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _isDownloadingMod = true;
+        btn.IsEnabled = false;
+        ModDexDownloadProgressBar.Value = 0;
+        ModDexDownloadProgressBar.Visibility = Visibility.Visible;
+
+        var depsToDownload = new List<ResolvedModDependency>();
+        var alreadyInstalledDepNames = new List<string>();
+
+        try
+        {
+            // Smart dependency detection & optional one-click batch download for Mods
+            if (_activeOnlineType == OnlineContentType.Mod && file.HasRequiredDependencies)
+            {
+                btn.Content = "检测依赖...";
+                BottomStatusText.Text = $"正在检测 {file.FileName} 的前置依赖...";
+
+                var activeVersion = VersionComboBox.SelectedItem as VersionSummary;
+                string? prefLoader = GetSelectedModDexLoader();
+                if (string.IsNullOrWhiteSpace(prefLoader) || string.Equals(prefLoader, "all", StringComparison.OrdinalIgnoreCase))
+                {
+                    prefLoader = activeVersion?.ModLoader;
+                }
+                string? prefMcVer = ModDexMcVersionTextBox.Text.Trim();
+                if (string.IsNullOrWhiteSpace(prefMcVer))
+                {
+                    prefMcVer = activeVersion?.GameVersion;
+                }
+
+                var resolvedDeps = await _modDexClient.ResolveRequiredDependenciesAsync(
+                    file,
+                    prefLoader,
+                    prefMcVer,
+                    targetDir);
+
+                alreadyInstalledDepNames = resolvedDeps
+                    .Where(d => d.IsAlreadyInstalled)
+                    .Select(d => d.ProjectName)
+                    .ToList();
+
+                var missingDownloadable = resolvedDeps.Where(d => d.CanDownload).ToList();
+                var unresolved = resolvedDeps.Where(d => !d.IsAlreadyInstalled && !d.CanDownload).ToList();
+
+                if (missingDownloadable.Count > 0)
+                {
+                    var sb = new StringBuilder();
+                    string modTitle = _selectedModDexProject?.Name ?? file.TitleText;
+                    sb.AppendLine($"“{modTitle}” 需要以下 {missingDownloadable.Count} 个前置依赖（本地未检测到）：");
+                    sb.AppendLine();
+                    foreach (var d in missingDownloadable)
+                    {
+                        sb.AppendLine($"• {d.ProjectName} — {d.File!.FileName}（{d.File.SizeText}）");
+                    }
+
+                    if (alreadyInstalledDepNames.Count > 0)
+                    {
+                        sb.AppendLine();
+                        sb.AppendLine($"本地已安装：{string.Join("、", alreadyInstalledDepNames)}");
+                    }
+
+                    if (unresolved.Count > 0)
+                    {
+                        sb.AppendLine();
+                        sb.AppendLine("以下前置暂未匹配到直链，可能需要手动下载：");
+                        foreach (var u in unresolved)
+                        {
+                            sb.AppendLine($"• {u.ProjectName}（{u.ErrorMessage}）");
+                        }
+                    }
+
+                    sb.AppendLine();
+                    sb.Append("是否连同缺失的前置依赖一起自动下载并校验 SHA-1？\n（「是」= 全部下载，「否」= 仅下载当前 Mod）");
+
+                    var choice = MessageBox.Show(this, sb.ToString(), "检测到必需前置依赖", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                    if (choice == MessageBoxResult.Cancel)
+                    {
+                        btn.Content = file.ActionButtonText;
+                        BottomStatusText.Text = "已取消下载。";
+                        return;
+                    }
+
+                    if (choice == MessageBoxResult.Yes)
+                    {
+                        depsToDownload = missingDownloadable;
+                    }
+                }
+                else if (unresolved.Count > 0)
+                {
+                    var sb = new StringBuilder();
+                    sb.AppendLine($"以下必需前置依赖暂未找到适配当前版本的直链：");
+                    foreach (var u in unresolved)
+                    {
+                        sb.AppendLine($"• {u.ProjectName}（{u.ErrorMessage}）");
+                    }
+                    sb.AppendLine();
+                    sb.Append("是否仍继续仅下载当前 Mod？");
+
+                    var choice = MessageBox.Show(this, sb.ToString(), "前置依赖提醒", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                    if (choice != MessageBoxResult.Yes)
+                    {
+                        btn.Content = file.ActionButtonText;
+                        BottomStatusText.Text = "已取消下载。";
+                        return;
+                    }
+                }
+            }
+
+            int totalCount = depsToDownload.Count + 1;
+            int stepIndex = 0;
+
+            foreach (var dep in depsToDownload)
+            {
+                stepIndex++;
+                btn.Content = $"前置 {stepIndex}/{totalCount}";
+                ModDexDownloadProgressBar.Value = 0;
+                BottomStatusText.Text = $"[{stepIndex}/{totalCount}] 正在下载前置依赖 {dep.ProjectName}...";
+
+                var depProgress = new Progress<double>(ratio =>
+                {
+                    ModDexDownloadProgressBar.Value = ratio * 100.0;
+                    BottomStatusText.Text = $"[{stepIndex}/{totalCount}] 正在下载前置依赖 {dep.ProjectName}（{ratio * 100.0:F0}%）...";
+                });
+
+                string depPath = await _modDexClient.DownloadModFileAsync(dep.File!, targetDir, depProgress);
+                EnqueueLog($"[在线下载] 已自动补全前置依赖 {dep.ProjectName}：{depPath}");
+            }
+
+            stepIndex++;
+            btn.Content = totalCount > 1 ? $"下载 {stepIndex}/{totalCount}" : "下载中...";
+            ModDexDownloadProgressBar.Value = 0;
+            BottomStatusText.Text = totalCount > 1
+                ? $"[{stepIndex}/{totalCount}] 正在下载 {file.FileName}..."
+                : $"正在下载 {file.FileName}...";
+
+            var progress = new Progress<double>(ratio =>
+            {
+                ModDexDownloadProgressBar.Value = ratio * 100.0;
+                BottomStatusText.Text = totalCount > 1
+                    ? $"[{stepIndex}/{totalCount}] 正在下载 {file.FileName}（{ratio * 100.0:F0}%）..."
+                    : $"正在下载 {file.FileName}（{ratio * 100.0:F0}%）...";
+            });
+
+            string savedPath = await _modDexClient.DownloadModFileAsync(file, targetDir, progress);
+            file.IsInstalledLocally = true;
+            btn.Content = "已安装 ✓";
+            btn.Background = new SolidColorBrush(Color.FromRgb(23, 42, 32));
+            btn.BorderBrush = new SolidColorBrush(Color.FromRgb(36, 83, 56));
+            btn.Foreground = new SolidColorBrush(Color.FromRgb(134, 239, 172));
+
+            string statusMsg = depsToDownload.Count > 0
+                ? $"下载完成：{Path.GetFileName(savedPath)}（已一并补全 {depsToDownload.Count} 个前置依赖）"
+                : alreadyInstalledDepNames.Count > 0
+                    ? $"下载完成：{Path.GetFileName(savedPath)}（所需前置 {string.Join("、", alreadyInstalledDepNames)} 已在本地安装）"
+                    : $"下载并校验完成：{Path.GetFileName(savedPath)}";
+
+            BottomStatusText.Text = statusMsg;
+            EnqueueLog($"[在线下载] 已下载保存：{savedPath}");
+        }
+        catch (Exception ex)
+        {
+            btn.Content = "下载";
+            BottomStatusText.Text = $"下载失败：{ex.Message}";
+            MessageBox.Show(this, $"下载 {file.FileName} 失败：\n{ex.Message}", "下载失败", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _isDownloadingMod = false;
+            btn.IsEnabled = true;
+            ModDexDownloadProgressBar.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ModDexOpenWebButton_Click(object sender, RoutedEventArgs e)
+    {
+        string? url = _selectedModDexProject?.Links?.Web;
+        if (!string.IsNullOrWhiteSpace(url))
+        {
+            OpenUrlInBrowser(url);
+        }
+    }
+
+    private void ModDexOpenModsDirButton_Click(object sender, RoutedEventArgs e)
+    {
+        string targetDir = GetCurrentOnlineTargetDirectory();
+        if (string.IsNullOrWhiteSpace(targetDir))
+        {
+            MessageBox.Show(this, "请先选择有效的 .minecraft 目录。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(targetDir);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{targetDir}\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"无法打开目录：{ex.Message}", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private static void OpenUrlInBrowser(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
         }
     }
 
