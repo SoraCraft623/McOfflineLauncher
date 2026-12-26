@@ -75,6 +75,8 @@ public static class LibraryResolver
         OsContext? osContext = null)
     {
         osContext ??= OsContext.CurrentWindowsX64();
+        bool isArm64 = string.Equals(osContext.Arch, "arm64", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(osContext.Arch, "aarch64", StringComparison.OrdinalIgnoreCase);
 
         // Preserve insertion order while allowing later (child) entries to override earlier (parent) entries
         var orderedKeys = new List<string>();
@@ -97,10 +99,10 @@ public static class LibraryResolver
                     ? lib.Downloads!.Artifact!.Path!
                     : coord?.ToRelativePath();
 
-                if (!string.IsNullOrWhiteSpace(relPath) && !IsDisallowedPlatformArtifact(coord?.Classifier, relPath))
+                if (!string.IsNullOrWhiteSpace(relPath) && !IsDisallowedPlatformArtifact(coord?.Classifier, relPath, isArm64))
                 {
                     string key = coord?.DedupKey ?? $"path:{relPath}";
-                    bool isStandaloneWindowsNative = IsWindowsX64NativeClassifier(coord?.Classifier, relPath);
+                    bool isStandaloneWindowsNative = IsWindowsNativeClassifier(coord?.Classifier, relPath, isArm64);
 
                     Upsert(orderedKeys, artifactEntries, key, new ResolvedLibrarySlot(
                         FullPath: Path.GetFullPath(Path.Combine(librariesDirectory, NormalizeRelativePath(relPath))),
@@ -113,7 +115,7 @@ public static class LibraryResolver
             // 2. Handle legacy natives / classifiers mapping (e.g. natives: { "windows": "natives-windows-${arch}" })
             if (lib.Natives is { Count: > 0 } && TryGetWindowsNativeClassifier(lib.Natives, out string nativeClassifier))
             {
-                if (!IsDisallowedPlatformArtifact(nativeClassifier, null))
+                if (!IsDisallowedPlatformArtifact(nativeClassifier, null, isArm64))
                 {
                     string? nativeRelPath = null;
                     if (lib.Downloads?.Classifiers is not null &&
@@ -128,7 +130,7 @@ public static class LibraryResolver
                         nativeRelPath = nativeCoord.ToRelativePath();
                     }
 
-                    if (!string.IsNullOrWhiteSpace(nativeRelPath) && !IsDisallowedPlatformArtifact(nativeClassifier, nativeRelPath))
+                    if (!string.IsNullOrWhiteSpace(nativeRelPath) && !IsDisallowedPlatformArtifact(nativeClassifier, nativeRelPath, isArm64))
                     {
                         // Use group:artifact:nativeClassifier so it NEVER collides with group:artifact:
                         string nativeKey = coord is not null
@@ -142,6 +144,45 @@ public static class LibraryResolver
                             ExcludePrefixes: lib.Extract?.Exclude ?? []));
                     }
                 }
+            }
+        }
+
+        // On Windows ARM64, when a library group:artifact provides an explicit natives-windows-arm64 jar,
+        // drop the sibling x64-only natives-windows jar so only ARM64 natives are loaded & extracted.
+        if (isArm64)
+        {
+            var arm64BaseKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in orderedKeys)
+            {
+                if (key.Contains("natives-windows-arm64", StringComparison.OrdinalIgnoreCase) ||
+                    key.Contains("natives-windows-aarch64", StringComparison.OrdinalIgnoreCase))
+                {
+                    int lastColon = key.LastIndexOf(':');
+                    if (lastColon > 0)
+                    {
+                        arm64BaseKeys.Add(key[..lastColon]);
+                    }
+                }
+            }
+
+            if (arm64BaseKeys.Count > 0)
+            {
+                orderedKeys.RemoveAll(key =>
+                {
+                    if (key.Contains("natives-windows-arm64", StringComparison.OrdinalIgnoreCase) ||
+                        key.Contains("natives-windows-aarch64", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    if (!key.Contains("natives-windows", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    int lastColon = key.LastIndexOf(':');
+                    return lastColon > 0 && arm64BaseKeys.Contains(key[..lastColon]);
+                });
             }
         }
 
@@ -211,19 +252,38 @@ public static class LibraryResolver
         return false;
     }
 
-    internal static bool IsDisallowedPlatformArtifact(string? classifier, string? relativePath)
+    internal static bool IsDisallowedPlatformArtifact(string? classifier, string? relativePath, bool isArm64 = false)
     {
         string check = $"{classifier ?? string.Empty} {Path.GetFileName(relativePath ?? string.Empty)}".ToLowerInvariant();
 
-        // Reject arm64 / aarch64 / x86 / 32-bit Windows natives
-        if (check.Contains("arm64", StringComparison.Ordinal) ||
-            check.Contains("aarch64", StringComparison.Ordinal) ||
-            check.Contains("windows-x86", StringComparison.Ordinal) ||
+        // Always reject 32-bit x86 Windows natives
+        if (check.Contains("windows-x86", StringComparison.Ordinal) ||
             check.Contains("windows-32", StringComparison.Ordinal) ||
             check.Contains("natives-windows-x86", StringComparison.Ordinal) ||
             check.Contains("natives-windows-32", StringComparison.Ordinal))
         {
             return true;
+        }
+
+        if (isArm64)
+        {
+            // On ARM64, reject explicit x64/amd64-only native classifiers
+            if (check.Contains("windows-x64", StringComparison.Ordinal) ||
+                check.Contains("windows-amd64", StringComparison.Ordinal) ||
+                check.Contains("natives-windows-x64", StringComparison.Ordinal) ||
+                check.Contains("natives-windows-amd64", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        else
+        {
+            // On x64, reject arm64 / aarch64 natives
+            if (check.Contains("arm64", StringComparison.Ordinal) ||
+                check.Contains("aarch64", StringComparison.Ordinal))
+            {
+                return true;
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(classifier))
@@ -242,9 +302,12 @@ public static class LibraryResolver
         return false;
     }
 
-    internal static bool IsWindowsX64NativeClassifier(string? classifier, string? relativePath)
+    internal static bool IsWindowsX64NativeClassifier(string? classifier, string? relativePath) =>
+        IsWindowsNativeClassifier(classifier, relativePath, isArm64: false);
+
+    internal static bool IsWindowsNativeClassifier(string? classifier, string? relativePath, bool isArm64)
     {
-        if (IsDisallowedPlatformArtifact(classifier, relativePath))
+        if (IsDisallowedPlatformArtifact(classifier, relativePath, isArm64))
         {
             return false;
         }

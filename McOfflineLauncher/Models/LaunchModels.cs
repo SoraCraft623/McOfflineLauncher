@@ -43,4 +43,5 @@ public sealed class LaunchPlan
     public List<string> MissingFiles { get; set; } = [];
     public List<string> Warnings { get; set; } = [];
     public int RequiredJavaMajor { get; set; } = 8;
+    public string TargetArch { get; set; } = "x64";
 }

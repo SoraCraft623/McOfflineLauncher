@@ -37,7 +37,14 @@ public sealed partial class LaunchArgumentBuilder
             throw new InvalidOperationException("请先选择有效的 Java 可执行文件。");
         }
 
-        osContext ??= OsContext.CurrentWindowsX64();
+        if (osContext is null)
+        {
+            var host = OsContext.CurrentWindowsX64();
+            // Match native library architecture to the selected Java runtime's architecture
+            // (so Windows ARM64 can natively run ARM64 Java for modern MC AND emulated x64 Java for legacy MC).
+            string effectiveArch = request.Java.IsArm64 ? "arm64" : "x64";
+            osContext = host with { Arch = effectiveArch };
+        }
         string mcDir = Path.GetFullPath(request.MinecraftDirectory);
         string librariesDir = Path.Combine(mcDir, "libraries");
         string gameDir = request.VersionIsolation
@@ -62,7 +69,8 @@ public sealed partial class LaunchArgumentBuilder
             NativeRuntimeDirectory = nativeRuntimeDir,
             MainClass = resolved.MainClass,
             OfflineUuid = OfflineUuidGenerator.Generate(request.PlayerName.Trim()),
-            RequiredJavaMajor = resolved.RequiredJavaMajor
+            RequiredJavaMajor = resolved.RequiredJavaMajor,
+            TargetArch = osContext.Arch
         };
 
         // 1. Resolve libraries (with parent -> child dedup & x64 natives handling)
@@ -96,7 +104,8 @@ public sealed partial class LaunchArgumentBuilder
         }
 
         // 4. Check Java compatibility warning
-        if (request.Java.MajorVersion > 0 && request.Java.MajorVersion != resolved.RequiredJavaMajor)
+        if (request.Java.MajorVersion > 0 &&
+            !JavaSelector.IsVersionDirectlyCompatible(request.Java.MajorVersion, resolved.RequiredJavaMajor))
         {
             plan.Warnings.Add(
                 $"当前版本需要 Java {resolved.RequiredJavaMajor}，但所选为 Java {request.Java.MajorVersion}（{request.Java.VersionString}），可能无法正常启动。");

@@ -384,4 +384,71 @@ public sealed class LaunchArgumentBuilderTests : IDisposable
         Assert.True(debugIdx >= 0 && debugIdx < mainIdx);
         Assert.True(farLandsIdx >= 0 && farLandsIdx < mainIdx);
     }
+
+    [Fact]
+    public void Build_Arm64Java_SelectsArm64NativesAndDropsSiblingX64Natives()
+    {
+        CreateFile(@"versions\1.21-arm\1.21-arm.jar");
+        CreateFile(@"assets\indexes\17.json", """{ "objects": {} }""");
+        CreateFile(@"libraries\org\lwjgl\lwjgl\3.3.3\lwjgl-3.3.3.jar");
+        CreateFile(@"libraries\org\lwjgl\lwjgl\3.3.3\lwjgl-3.3.3-natives-windows.jar");
+        CreateFile(@"libraries\org\lwjgl\lwjgl\3.3.3\lwjgl-3.3.3-natives-windows-arm64.jar");
+        CreateFile(@"libraries\org\lwjgl\lwjgl\3.3.3\lwjgl-3.3.3-natives-windows-x86.jar");
+
+        CreateFile(@"versions\1.21-arm\1.21-arm.json", """
+        {
+          "id": "1.21-arm",
+          "mainClass": "net.minecraft.client.main.Main",
+          "assetIndex": { "id": "17" },
+          "javaVersion": { "majorVersion": 21 },
+          "arguments": {
+            "jvm": ["-Djava.library.path=${natives_directory}", "-cp", "${classpath}"],
+            "game": ["--username", "${auth_player_name}"]
+          },
+          "libraries": [
+            {
+              "name": "org.lwjgl:lwjgl:3.3.3",
+              "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar" } }
+            },
+            {
+              "name": "org.lwjgl:lwjgl:3.3.3:natives-windows",
+              "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar" } }
+            },
+            {
+              "name": "org.lwjgl:lwjgl:3.3.3:natives-windows-arm64",
+              "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows-arm64.jar" } }
+            },
+            {
+              "name": "org.lwjgl:lwjgl:3.3.3:natives-windows-x86",
+              "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows-x86.jar" } }
+            }
+          ]
+        }
+        """);
+
+        var builder = new LaunchArgumentBuilder();
+        var plan = builder.Build(new LaunchRequest
+        {
+            MinecraftDirectory = _tempMcDir,
+            VersionName = "1.21-arm",
+            PlayerName = "Steve",
+            MemoryMb = 2048,
+            Java = new JavaInfo
+            {
+                JavaExePath = @"C:\Java21-arm64\bin\java.exe",
+                MajorVersion = 21,
+                Is64Bit = true,
+                IsArm64 = true,
+                Architecture = "64位 (ARM64)"
+            }
+        });
+
+        Assert.Empty(plan.MissingFiles);
+        Assert.Equal("arm64", plan.TargetArch);
+        Assert.Contains(plan.ClasspathEntries, p => p.EndsWith("lwjgl-3.3.3-natives-windows-arm64.jar", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(plan.NativeJars, n => n.JarPath.EndsWith("lwjgl-3.3.3-natives-windows-arm64.jar", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(plan.ClasspathEntries, p => p.EndsWith("lwjgl-3.3.3-natives-windows.jar", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(plan.NativeJars, n => n.JarPath.EndsWith("lwjgl-3.3.3-natives-windows.jar", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(plan.ClasspathEntries, p => p.Contains("natives-windows-x86", StringComparison.OrdinalIgnoreCase));
+    }
 }

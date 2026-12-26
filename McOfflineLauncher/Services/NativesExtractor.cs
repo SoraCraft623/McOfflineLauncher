@@ -16,7 +16,8 @@ public static class NativesExtractor
 {
     public const string StampFileName = ".natives.stamp";
 
-    private static readonly string[] DisallowedArchSegments = ["x86", "arm64", "aarch64", "linux", "macos", "osx"];
+    private static readonly string[] DisallowedX64ArchSegments = ["x86", "arm64", "aarch64", "linux", "macos", "osx"];
+    private static readonly string[] DisallowedArm64ArchSegments = ["x86", "x64", "amd64", "x86_64", "linux", "macos", "osx"];
 
     private sealed class NativesStamp
     {
@@ -38,13 +39,19 @@ public static class NativesExtractor
 
     public static List<string> ExtractAll(
         IEnumerable<NativeLibraryItem> nativeJars,
-        string nativesDirectory) =>
-        ExtractAllWithResult(nativeJars, nativesDirectory).Warnings;
+        string nativesDirectory,
+        string targetArch = "x64") =>
+        ExtractAllWithResult(nativeJars, nativesDirectory, targetArch).Warnings;
 
     public static NativesExtractResult ExtractAllWithResult(
         IEnumerable<NativeLibraryItem> nativeJars,
-        string nativesDirectory)
+        string nativesDirectory,
+        string targetArch = "x64")
     {
+        bool isArm64 = string.Equals(targetArch, "arm64", StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(targetArch, "aarch64", StringComparison.OrdinalIgnoreCase);
+        string normalizedArch = isArm64 ? "arm64" : "x64";
+
         var jarList = nativeJars.ToList();
         var warnings = new List<string>();
         Directory.CreateDirectory(nativesDirectory);
@@ -56,7 +63,7 @@ public static class NativesExtractor
         string stampPath = Path.Combine(fullNativesDir, StampFileName);
 
         // Fast path: verify .natives.stamp fingerprint + every extracted DLL still exists with exact size
-        string? fingerprint = TryComputeFingerprint(jarList);
+        string? fingerprint = TryComputeFingerprint(jarList, normalizedArch);
         if (!string.IsNullOrEmpty(fingerprint) &&
             TryValidateCacheHit(stampPath, fullNativesDir, fingerprint, out int cachedDllCount))
         {
@@ -106,7 +113,7 @@ public static class NativesExtractor
                         continue;
                     }
 
-                    if (ContainsDisallowedArchSegment(normalizedEntry))
+                    if (ContainsDisallowedArchSegment(normalizedEntry, isArm64))
                     {
                         continue;
                     }
@@ -154,10 +161,10 @@ public static class NativesExtractor
         return new NativesExtractResult(SkippedFromCache: false, DllCount: extractedDlls.Count, Warnings: warnings);
     }
 
-    private static string? TryComputeFingerprint(IReadOnlyList<NativeLibraryItem> nativeJars)
+    private static string? TryComputeFingerprint(IReadOnlyList<NativeLibraryItem> nativeJars, string targetArch)
     {
         var sb = new StringBuilder(512);
-        sb.AppendLine("v1");
+        sb.Append("v2|").AppendLine(targetArch);
 
         var ordered = nativeJars
             .OrderBy(j => Path.GetFullPath(j.JarPath), StringComparer.OrdinalIgnoreCase)
@@ -355,14 +362,15 @@ public static class NativesExtractor
         return false;
     }
 
-    private static bool ContainsDisallowedArchSegment(string normalizedEntry)
+    private static bool ContainsDisallowedArchSegment(string normalizedEntry, bool isArm64)
     {
+        string[] disallowed = isArm64 ? DisallowedArm64ArchSegments : DisallowedX64ArchSegments;
         string[] segments = normalizedEntry.Split('/', StringSplitOptions.RemoveEmptyEntries);
         // Check directory segments (exclude the file name itself, so OpenAL32.dll etc. aren't falsely skipped)
         for (int i = 0; i < segments.Length - 1; i++)
         {
             string seg = segments[i].ToLowerInvariant();
-            if (DisallowedArchSegments.Contains(seg))
+            if (disallowed.Contains(seg))
             {
                 return true;
             }

@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace McOfflineLauncher.Models;
 
 public sealed class JavaInfo
@@ -7,6 +9,14 @@ public sealed class JavaInfo
     public int MajorVersion { get; set; }
     public string Architecture { get; set; } = "未知";
     public bool Is64Bit { get; set; }
+    public bool IsArm64 { get; set; }
+
+    public string NativeArch => IsArm64 ? "arm64" : (Is64Bit ? "x64" : "x86");
+
+    public bool IsSupportedOnCurrentOs =>
+        RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64
+            ? Is64Bit || IsArm64
+            : Is64Bit && !IsArm64;
 
     public string GetExecutablePath(bool useJavaw)
     {

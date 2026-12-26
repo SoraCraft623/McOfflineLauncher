@@ -398,7 +398,7 @@
                             </Grid>
                         </Border>
 
-                        <!-- Java mismatch / warning banner -->
+                        <!-- Java mismatch / warning banner + on-demand Java installer -->
                         <Border x:Name="JavaWarningBanner"
                                 Background="{StaticResource WarningBgBrush}"
                                 BorderBrush="{StaticResource WarningBorderBrush}"
@@ -407,11 +407,42 @@
                                 Padding="10,7"
                                 Margin="0,8,0,0"
                                 Visibility="Collapsed">
-                            <TextBlock x:Name="JavaWarningText"
-                                       Foreground="{StaticResource WarningTextBrush}"
-                                       FontSize="12"
-                                       TextWrapping="Wrap"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="JavaWarningText"
+                                           Grid.Column="0"
+                                           Foreground="{StaticResource WarningTextBrush}"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center"/>
+                                <Button x:Name="InstallJavaButton"
+                                        Grid.Column="1"
+                                        Content="一键补齐 Java"
+                                        Height="28"
+                                        Padding="11,0"
+                                        FontSize="11.5"
+                                        Margin="10,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Click="InstallJavaButton_Click"/>
+                            </Grid>
                         </Border>
+
+                        <!-- Slim Progress Bar for Portable Java Download -->
+                        <ProgressBar x:Name="JavaInstallProgressBar"
+                                     Height="4"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Value="0"
+                                     Foreground="#22C55E"
+                                     Background="#1F242E"
+                                     BorderThickness="0"
+                                     Margin="2,6,2,0"
+                                     Visibility="Collapsed"/>
                     </StackPanel>
                 </Border>
 

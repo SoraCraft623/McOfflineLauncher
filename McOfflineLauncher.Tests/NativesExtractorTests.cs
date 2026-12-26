@@ -116,6 +116,38 @@ public sealed class NativesExtractorTests : IDisposable
         Assert.Equal("lwjgl-binary-payload-v2-updated", File.ReadAllText(lwjglPath));
     }
 
+    [Fact]
+    public void ExtractAllWithResult_Arm64Target_ExtractsArm64SkipsX64_AndInvalidatesStampOnArchSwitch()
+    {
+        string jarPath = Path.Combine(_tempDir, "lwjgl-multiarch-natives.jar");
+        string nativesDir = Path.Combine(_tempDir, "natives_arm64");
+
+        using (var archive = ZipFile.Open(jarPath, ZipArchiveMode.Create))
+        {
+            WriteZipEntry(archive, "windows/arm64/org/lwjgl/lwjgl.dll", "arm64-lwjgl");
+            WriteZipEntry(archive, "windows/x64/org/lwjgl/lwjgl_x64.dll", "x64-lwjgl");
+            WriteZipEntry(archive, "windows/x86/org/lwjgl/lwjgl_x86.dll", "x86-lwjgl");
+        }
+
+        var items = new[] { new NativeLibraryItem { JarPath = jarPath } };
+
+        var arm64First = NativesExtractor.ExtractAllWithResult(items, nativesDir, targetArch: "arm64");
+        Assert.False(arm64First.SkippedFromCache);
+        Assert.True(File.Exists(Path.Combine(nativesDir, "lwjgl.dll")));
+        Assert.Equal("arm64-lwjgl", File.ReadAllText(Path.Combine(nativesDir, "lwjgl.dll")));
+        Assert.False(File.Exists(Path.Combine(nativesDir, "lwjgl_x64.dll")));
+        Assert.False(File.Exists(Path.Combine(nativesDir, "lwjgl_x86.dll")));
+
+        // Second ARM64 run hits cache
+        var arm64Second = NativesExtractor.ExtractAllWithResult(items, nativesDir, targetArch: "arm64");
+        Assert.True(arm64Second.SkippedFromCache);
+
+        // Switching targetArch from arm64 to x64 invalidates .natives.stamp and extracts x64 DLL
+        var x64Switch = NativesExtractor.ExtractAllWithResult(items, nativesDir, targetArch: "x64");
+        Assert.False(x64Switch.SkippedFromCache);
+        Assert.True(File.Exists(Path.Combine(nativesDir, "lwjgl_x64.dll")));
+    }
+
     private static void WriteZipEntry(ZipArchive archive, string entryName, string content)
     {
         var entry = archive.CreateEntry(entryName);

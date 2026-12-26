@@ -83,13 +83,15 @@ public sealed partial class JavaScanner
             }
         }
 
-        // 3. Program Files & Program Files (x86) vendor folders
-        var programRoots = new[]
+        // 3. Program Files, Program Files (x86), and Program Files (Arm) vendor folders
+        var programRoots = new string?[]
         {
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Environment.GetEnvironmentVariable("ProgramFiles(Arm)")
         }
         .Where(p => !string.IsNullOrWhiteSpace(p))
+        .Select(p => p!)
         .Distinct(StringComparer.OrdinalIgnoreCase);
 
         foreach (string root in programRoots)
@@ -112,6 +114,9 @@ public sealed partial class JavaScanner
             ".minecraft",
             "runtime");
         SearchDirectoryForJava(appDataMcRuntime, maxDepth: 6, TryAddJava);
+
+        // Launcher-local portable runtime folder (fallback when .minecraft is not set)
+        SearchDirectoryForJava(Path.Combine(AppContext.BaseDirectory, "runtime"), maxDepth: 6, TryAddJava);
 
         // 5. Extra custom paths
         if (extraPaths is not null)
@@ -172,6 +177,8 @@ public sealed partial class JavaScanner
             }
         }
 
+        PeMachineArch? peArch = ReadPeMachineArch(fullPath);
+
         try
         {
             var psi = new ProcessStartInfo
@@ -199,7 +206,7 @@ public sealed partial class JavaScanner
             await proc.WaitForExitAsync(timeoutCts.Token);
             string output = (await stdErrTask) + "\n" + (await stdOutTask);
 
-            return ParseVersionOutput(fullPath, output);
+            return ParseVersionOutput(fullPath, output, peArch);
         }
         catch
         {
@@ -208,13 +215,78 @@ public sealed partial class JavaScanner
                 JavaExePath = fullPath,
                 VersionString = "未知",
                 MajorVersion = 0,
-                Architecture = "未知",
-                Is64Bit = false
+                Architecture = peArch switch
+                {
+                    PeMachineArch.Arm64 => "ARM64",
+                    PeMachineArch.X64 => "64位",
+                    PeMachineArch.X86 => "32位",
+                    _ => "未知"
+                },
+                Is64Bit = peArch is PeMachineArch.X64 or PeMachineArch.Arm64,
+                IsArm64 = peArch == PeMachineArch.Arm64
             };
         }
     }
 
-    internal static JavaInfo ParseVersionOutput(string javaExePath, string output)
+    public enum PeMachineArch
+    {
+        X86,
+        X64,
+        Arm64
+    }
+
+    /// <summary>
+    /// Reads the Windows PE header (IMAGE_FILE_HEADER.Machine) of java.exe to definitively identify
+    /// ARM64 (0xAA64) vs x64 (0x8664) vs x86 (0x014C), since OpenJDK/Temurin on Windows ARM64 often
+    /// prints only "64-Bit Server VM" in `java -version` without mentioning "aarch64"/"arm64".
+    /// </summary>
+    public static PeMachineArch? ReadPeMachineArch(string exePath)
+    {
+        try
+        {
+            using var fs = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var br = new BinaryReader(fs);
+            if (fs.Length < 0x40)
+            {
+                return null;
+            }
+
+            // DOS header magic "MZ"
+            if (br.ReadUInt16() != 0x5A4D)
+            {
+                return null;
+            }
+
+            fs.Seek(0x3C, SeekOrigin.Begin);
+            int peOffset = br.ReadInt32();
+            if (peOffset < 0 || peOffset + 6 > fs.Length)
+            {
+                return null;
+            }
+
+            fs.Seek(peOffset, SeekOrigin.Begin);
+            // PE signature "PE\0\0"
+            if (br.ReadUInt32() != 0x00004550)
+            {
+                return null;
+            }
+
+            ushort machine = br.ReadUInt16();
+            return machine switch
+            {
+                0xAA64 => PeMachineArch.Arm64,
+                0x8664 => PeMachineArch.X64,
+                0x014C => PeMachineArch.X86,
+                _ => null
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static JavaInfo ParseVersionOutput(string javaExePath, string output, PeMachineArch? peArch = null)
     {
         string versionStr = "未知";
         var match = VersionQuoteRegex().Match(output);
@@ -233,12 +305,22 @@ public sealed partial class JavaScanner
 
         int major = ParseMajorVersion(versionStr);
 
-        bool isArm64 = output.Contains("aarch64", StringComparison.OrdinalIgnoreCase) ||
-                       output.Contains("arm64", StringComparison.OrdinalIgnoreCase);
-        bool is64Bit = output.Contains("64-Bit", StringComparison.OrdinalIgnoreCase) ||
-                       output.Contains("amd64", StringComparison.OrdinalIgnoreCase) ||
-                       output.Contains("x86_64", StringComparison.OrdinalIgnoreCase) ||
-                       isArm64;
+        bool isArm64;
+        bool is64Bit;
+        if (peArch.HasValue)
+        {
+            isArm64 = peArch.Value == PeMachineArch.Arm64;
+            is64Bit = peArch.Value is PeMachineArch.X64 or PeMachineArch.Arm64;
+        }
+        else
+        {
+            isArm64 = output.Contains("aarch64", StringComparison.OrdinalIgnoreCase) ||
+                      output.Contains("arm64", StringComparison.OrdinalIgnoreCase);
+            is64Bit = output.Contains("64-Bit", StringComparison.OrdinalIgnoreCase) ||
+                      output.Contains("amd64", StringComparison.OrdinalIgnoreCase) ||
+                      output.Contains("x86_64", StringComparison.OrdinalIgnoreCase) ||
+                      isArm64;
+        }
 
         string arch = isArm64
             ? "ARM64"
@@ -250,7 +332,8 @@ public sealed partial class JavaScanner
             VersionString = versionStr,
             MajorVersion = major,
             Architecture = arch,
-            Is64Bit = is64Bit && !isArm64
+            Is64Bit = is64Bit,
+            IsArm64 = isArm64
         };
     }
 

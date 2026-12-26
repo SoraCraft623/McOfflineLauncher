@@ -44,7 +44,7 @@ public sealed class ModDexClient : IDisposable
             Timeout = timeout
         };
         // Compliant descriptive User-Agent per Modrinth & ModDex API guidelines
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("McOfflineLauncher/1.2.0 (https://github.com/liunico623-cmyk/McOfflineLauncher)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("McOfflineLauncher/1.3.0 (https://github.com/SoraCraft623/McOfflineLauncher)");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         return client;
     }

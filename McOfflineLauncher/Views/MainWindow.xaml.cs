@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private readonly ContentManagerService _contentManager = new();
     private readonly ModDexClient _modDexClient = new();
     private readonly ChineseModDictionary _zhDict = new();
+    private readonly JavaInstallerService _javaInstaller = new();
 
     private readonly ObservableCollection<VersionSummary> _versions = [];
     private readonly ObservableCollection<JavaInfo> _javas = [];
@@ -56,7 +57,10 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _modDexSearchCts;
     private CancellationTokenSource? _modDexFilesCts;
     private CancellationTokenSource? _modUpdateCheckCts;
+    private CancellationTokenSource? _javaInstallCts;
     private bool _isUpdatingLocalMod;
+    private bool _isInstallingJava;
+    private int? _recommendedInstallJavaMajor;
     private LauncherConfig _config = new();
     private string _lastGameDirectory = string.Empty;
     private bool _isInitializing = true;
@@ -145,7 +149,9 @@ public partial class MainWindow : Window
         _logFlushTimer.Stop();
         _modDexSearchCts?.Cancel();
         _modDexFilesCts?.Cancel();
+        _javaInstallCts?.Cancel();
         _modDexClient.Dispose();
+        _javaInstaller.Dispose();
         CommitPlayerNameToHistory(PlayerNameComboBox.Text, saveImmediately: false);
         SaveCurrentConfig();
     }
@@ -286,24 +292,70 @@ public partial class MainWindow : Window
         var warnings = new List<string>();
         var version = VersionComboBox.SelectedItem as VersionSummary;
         var java = JavaComboBox.SelectedItem as JavaInfo;
+        _recommendedInstallJavaMajor = null;
 
         if (version is not null && !string.IsNullOrWhiteSpace(version.ParseWarning))
         {
             warnings.Add($"版本配置警告：{version.ParseWarning}");
         }
 
-        if (version is not null && java is not null)
+        if (version is not null)
         {
-            if (java.MajorVersion > 0 && java.MajorVersion != version.RequiredJavaMajor)
-            {
-                string defaultHint = version.IsJavaMajorDefaulted ? "（JSON 未声明，默认按 Java 8 处理）" : string.Empty;
-                warnings.Add(
-                    $"Java 版本不匹配：版本“{version.Name}”需要 Java {version.RequiredJavaMajor}{defaultHint}，当前所选为 Java {java.MajorVersion}（{java.VersionString}）。");
-            }
+            var assess = JavaSelector.EvaluateCompatibility(_javas, version.RequiredJavaMajor);
+            string defaultHint = version.IsJavaMajorDefaulted ? "（JSON 未声明，默认按 Java 8 处理）" : string.Empty;
 
-            if (!java.Is64Bit && java.Architecture != "未知")
+            if (java is null)
             {
-                warnings.Add($"架构提示：本启动器原生库仅支持 64 位 Windows（x64），当前所选 Java 为 {java.Architecture}，可能无法加载 natives。");
+                _recommendedInstallJavaMajor = assess.RecommendedLtsMajor;
+                warnings.Add(
+                    $"未检测到可用 Java：版本“{version.Name}”需要 Java {version.RequiredJavaMajor}{defaultHint}，可点击右侧一键补齐绿色版 Java {assess.RecommendedLtsMajor}。");
+            }
+            else
+            {
+                bool selectedDirectlyCompatible = java.MajorVersion <= 0 ||
+                    JavaSelector.IsVersionDirectlyCompatible(java.MajorVersion, version.RequiredJavaMajor);
+
+                if (!selectedDirectlyCompatible)
+                {
+                    if (assess.Status == JavaCompatibilityStatus.Compatible && assess.BestAvailableJava is not null)
+                    {
+                        warnings.Add(
+                            $"当前所选 Java {java.MajorVersion} 与版本“{version.Name}”（需 Java {version.RequiredJavaMajor}{defaultHint}）不兼容；本机已检测到兼容的 Java {assess.BestAvailableJava.MajorVersion}，可勾选“随版本自动选 Java”切换。");
+                    }
+                    else if (assess.Status == JavaCompatibilityStatus.GapTooLarge)
+                    {
+                        _recommendedInstallJavaMajor = assess.RecommendedLtsMajor;
+                        warnings.Add(
+                            $"Java 版本差距较大：版本“{version.Name}”需要 Java {version.RequiredJavaMajor}{defaultHint}，当前所选为 Java {java.MajorVersion}（{java.VersionString}），可能不兼容，可点击右侧一键补齐绿色版 Java {assess.RecommendedLtsMajor}。");
+                    }
+                    else
+                    {
+                        _recommendedInstallJavaMajor = assess.RecommendedLtsMajor;
+                        warnings.Add(
+                            $"缺少合适 Java：版本“{version.Name}”需要 Java {version.RequiredJavaMajor}{defaultHint}，当前仅有 Java {java.MajorVersion}（{java.VersionString}），可点击右侧一键补齐绿色版 Java {assess.RecommendedLtsMajor}。");
+                    }
+                }
+
+                if (!java.IsSupportedOnCurrentOs && java.Architecture != "未知")
+                {
+                    warnings.Add(java.IsArm64
+                        ? "架构提示：当前所选为 ARM64 版 Java，无法在 x64 Windows 上运行，请改选 64 位（x64）Java。"
+                        : $"架构提示：本启动器原生库仅支持 64 位 Windows，当前所选 Java 为 {java.Architecture}，可能无法加载 natives。");
+                }
+            }
+        }
+
+        if (InstallJavaButton is not null)
+        {
+            if (_recommendedInstallJavaMajor is int targetLts)
+            {
+                InstallJavaButton.Content = _isInstallingJava ? $"正在补齐 Java {targetLts}..." : $"一键补齐 Java {targetLts}";
+                InstallJavaButton.IsEnabled = !_isInstallingJava && !_isLaunching && !_processRunner.IsRunning;
+                InstallJavaButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                InstallJavaButton.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -318,6 +370,150 @@ public partial class MainWindow : Window
         }
 
         UpdateLaunchHeroSummary();
+    }
+
+    private async void InstallJavaButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_recommendedInstallJavaMajor is not int targetMajor)
+        {
+            return;
+        }
+
+        await InstallPortableJavaAsync(targetMajor);
+    }
+
+    private async Task<JavaInfo?> InstallPortableJavaAsync(int targetMajor)
+    {
+        if (_isInstallingJava)
+        {
+            return null;
+        }
+
+        int normalizedMajor = JavaSelector.GetRecommendedLtsMajor(targetMajor);
+        string mcDir = McDirTextBox.Text.Trim();
+
+        _isInstallingJava = true;
+        _javaInstallCts?.Cancel();
+        _javaInstallCts = new CancellationTokenSource();
+
+        if (InstallJavaButton is not null)
+        {
+            InstallJavaButton.IsEnabled = false;
+            InstallJavaButton.Content = $"正在补齐 Java {normalizedMajor}...";
+        }
+        ScanJavaButton.IsEnabled = false;
+        LaunchButton.IsEnabled = false;
+        LaunchDemoButton.IsEnabled = false;
+        if (JavaInstallProgressBar is not null)
+        {
+            JavaInstallProgressBar.Visibility = Visibility.Visible;
+            JavaInstallProgressBar.IsIndeterminate = true;
+            JavaInstallProgressBar.Value = 0;
+        }
+
+        try
+        {
+            EnqueueLog($"[启动器] 开始从 Eclipse Adoptium 自动补齐绿色版 Java {normalizedMajor}...");
+            var progress = new Progress<JavaInstallProgress>(p =>
+            {
+                BottomStatusText.Text = p.Stage;
+                if (JavaInstallProgressBar is not null)
+                {
+                    if (p.Fraction.HasValue)
+                    {
+                        JavaInstallProgressBar.IsIndeterminate = false;
+                        JavaInstallProgressBar.Value = Math.Clamp(p.Fraction.Value * 100.0, 0, 100);
+                    }
+                    else
+                    {
+                        JavaInstallProgressBar.IsIndeterminate = true;
+                    }
+                }
+            });
+
+            var result = await _javaInstaller.InstallPortableJreAsync(
+                normalizedMajor,
+                mcDir,
+                progress,
+                cancellationToken: _javaInstallCts.Token);
+
+            string archNote = result.IsEmulatedX64Fallback
+                ? "（Adoptium 暂未提供该版本的 Windows ARM64 JRE，已自动改用 x64 兼容版，Windows ARM64 可无缝运行）"
+                : string.Empty;
+            EnqueueLog($"[启动器] 绿色版 Java {result.MajorVersion} [{result.Architecture}] 安装成功：{result.JavaExePath}{archNote}");
+
+            await ScanJavasAsync(result.JavaExePath);
+            var installed = _javas.FirstOrDefault(j =>
+                string.Equals(j.JavaExePath, result.JavaExePath, StringComparison.OrdinalIgnoreCase));
+
+            if (installed is null)
+            {
+                installed = await _javaScanner.ProbeJavaAsync(result.JavaExePath);
+                if (installed is not null)
+                {
+                    _isProgrammaticJavaChange = true;
+                    try
+                    {
+                        _javas.Insert(0, installed);
+                        JavaComboBox.SelectedItem = installed;
+                    }
+                    finally
+                    {
+                        _isProgrammaticJavaChange = false;
+                    }
+                }
+            }
+            else
+            {
+                _isProgrammaticJavaChange = true;
+                try
+                {
+                    JavaComboBox.SelectedItem = installed;
+                }
+                finally
+                {
+                    _isProgrammaticJavaChange = false;
+                }
+            }
+
+            BottomStatusText.Text = $"已成功补齐绿色版 Java {result.MajorVersion}（{result.Architecture}）。";
+            SaveCurrentConfig();
+            return installed;
+        }
+        catch (OperationCanceledException)
+        {
+            BottomStatusText.Text = $"已取消补齐 Java {normalizedMajor}。";
+            EnqueueLog($"[启动器] 已取消补齐 Java {normalizedMajor}。");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            BottomStatusText.Text = $"补齐 Java {normalizedMajor} 失败：{ex.Message}";
+            EnqueueLog($"[错误] 补齐 Java {normalizedMajor} 失败：{ex.Message}");
+            MessageBox.Show(
+                this,
+                $"补齐绿色版 Java {normalizedMajor} 失败：\n\n{ex.Message}",
+                "补齐 Java 失败",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return null;
+        }
+        finally
+        {
+            _isInstallingJava = false;
+            if (JavaInstallProgressBar is not null)
+            {
+                JavaInstallProgressBar.Visibility = Visibility.Collapsed;
+            }
+            ScanJavaButton.IsEnabled = true;
+            if (!_isLaunching && !_processRunner.IsRunning)
+            {
+                LaunchButton.IsEnabled = true;
+                LaunchDemoButton.IsEnabled = true;
+            }
+            UpdateJavaCompatibilityWarning();
+            UpdateMemoryOptimizationHint();
+        }
     }
 
     private void UpdateLaunchHeroSummary()
@@ -352,10 +548,16 @@ public partial class MainWindow : Window
 
         if (java is not null)
         {
-            bool mismatch = version is not null && java.MajorVersion > 0 && java.MajorVersion != version.RequiredJavaMajor;
-            LaunchHeroJavaText.Text = mismatch
-                ? $"Java {java.MajorVersion}（需 {version!.RequiredJavaMajor}）"
-                : $"Java {java.MajorVersion}";
+            bool compatible = version is null || java.MajorVersion <= 0 ||
+                JavaSelector.IsVersionDirectlyCompatible(java.MajorVersion, version.RequiredJavaMajor);
+            bool archOk = java.IsSupportedOnCurrentOs || java.Architecture == "未知";
+            bool mismatch = !compatible || !archOk;
+            string archSuffix = java.IsArm64 ? " ARM64" : string.Empty;
+            LaunchHeroJavaText.Text = !archOk
+                ? $"Java {java.MajorVersion}（架构不兼容）"
+                : mismatch
+                    ? $"Java {java.MajorVersion}{archSuffix}（需 {version!.RequiredJavaMajor}）"
+                    : $"Java {java.MajorVersion}{archSuffix}";
             LaunchHeroJavaPill.Background = mismatch
                 ? new SolidColorBrush(Color.FromRgb(43, 33, 17))
                 : new SolidColorBrush(Color.FromRgb(23, 42, 32));
@@ -838,7 +1040,7 @@ public partial class MainWindow : Window
 
     private async Task LaunchGameAsync(bool demoMode)
     {
-        if (_isLaunching || _processRunner.IsRunning)
+        if (_isLaunching || _isInstallingJava || _processRunner.IsRunning)
         {
             return;
         }
@@ -860,30 +1062,89 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (java is null)
-        {
-            MessageBox.Show(this, "请先选择有效的 Java 运行环境。", "无法启动", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
         if (string.IsNullOrWhiteSpace(playerName))
         {
             MessageBox.Show(this, "请输入离线昵称。", "无法启动", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        if (java.MajorVersion > 0 && java.MajorVersion != version.RequiredJavaMajor)
+        bool selectedJavaCompatible = java is not null &&
+            (java.IsSupportedOnCurrentOs || java.Architecture == "未知") &&
+            (java.MajorVersion <= 0 || JavaSelector.IsVersionDirectlyCompatible(java.MajorVersion, version.RequiredJavaMajor));
+
+        if (!selectedJavaCompatible)
         {
-            var confirm = MessageBox.Show(
-                this,
-                $"版本“{version.Name}”需要 Java {version.RequiredJavaMajor}，当前所选为 Java {java.MajorVersion}（{java.VersionString}），可能无法正常启动。\n\n确定仍要继续吗？",
-                "Java 版本不匹配提示",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-            if (confirm != MessageBoxResult.Yes)
+            var assess = JavaSelector.EvaluateCompatibility(_javas, version.RequiredJavaMajor);
+            int targetLts = assess.RecommendedLtsMajor;
+
+            if (java is null || assess.Status == JavaCompatibilityStatus.MissingOrTooLow)
             {
-                return;
+                string currentDesc = java is null
+                    ? "当前未检测到可用的 Java 运行环境。"
+                    : $"当前所选为 Java {java.MajorVersion}（{java.VersionString}），低于版本“{version.Name}”所需的 Java {version.RequiredJavaMajor}。";
+                var answer = MessageBox.Show(
+                    this,
+                    $"{currentDesc}\n\n是否自动从 Eclipse Adoptium 补齐绿色版 Java {targetLts}（支持 8/11/17/21/25）并继续启动？" +
+                    (java is not null ? "\n（「是」= 一键补齐并切换，「否」= 仍用当前 Java 启动，「取消」= 中止启动）" : string.Empty),
+                    "补齐合适 Java 版本",
+                    java is null ? MessageBoxButton.YesNo : MessageBoxButton.YesNoCancel,
+                    MessageBoxImage.Question);
+
+                if (answer == MessageBoxResult.Yes)
+                {
+                    var installed = await InstallPortableJavaAsync(targetLts);
+                    if (installed is null)
+                    {
+                        return;
+                    }
+                    java = installed;
+                }
+                else if (answer != MessageBoxResult.No || java is null)
+                {
+                    return;
+                }
             }
+            else if (assess.Status == JavaCompatibilityStatus.GapTooLarge)
+            {
+                var answer = MessageBox.Show(
+                    this,
+                    $"版本“{version.Name}”需要 Java {version.RequiredJavaMajor}，当前所选为 Java {java.MajorVersion}（{java.VersionString}），版本差距较大，可能导致启动失败或 Mod 不兼容。\n\n是否自动补齐绿色版 Java {targetLts}？\n（「是」= 一键补齐并切换，「否」= 仍用当前 Java 启动，「取消」= 中止启动）",
+                    "Java 版本差距较大提示",
+                    MessageBoxButton.YesNoCancel,
+                    MessageBoxImage.Warning);
+
+                if (answer == MessageBoxResult.Yes)
+                {
+                    var installed = await InstallPortableJavaAsync(targetLts);
+                    if (installed is null)
+                    {
+                        return;
+                    }
+                    java = installed;
+                }
+                else if (answer == MessageBoxResult.Cancel)
+                {
+                    return;
+                }
+            }
+            else if (java.MajorVersion > 0 && !JavaSelector.IsVersionDirectlyCompatible(java.MajorVersion, version.RequiredJavaMajor))
+            {
+                var confirm = MessageBox.Show(
+                    this,
+                    $"版本“{version.Name}”需要 Java {version.RequiredJavaMajor}，当前所选为 Java {java.MajorVersion}（{java.VersionString}），可能无法正常启动。\n\n确定仍要继续吗？",
+                    "Java 版本不匹配提示",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+                if (confirm != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+            }
+        }
+
+        if (java is null)
+        {
+            return;
         }
 
         CommitPlayerNameToHistory(playerName, saveImmediately: false);
@@ -930,7 +1191,7 @@ public partial class MainWindow : Window
             {
                 EnqueueLog("[启动器] 实验性选项：已开启边界之地（-DMC_DEBUG_ENABLED=true -DMC_DEBUG_ENABLE_FARLANDS=true）");
             }
-            EnqueueLog($"[启动器] Java：{request.Java.GetExecutablePath(request.UseJavaw)} (Java {request.Java.MajorVersion}, {request.Java.Architecture})");
+            EnqueueLog($"[启动器] Java：{request.Java.GetExecutablePath(request.UseJavaw)} (Java {request.Java.MajorVersion}, {request.Java.Architecture} -> natives:{request.Java.NativeArch})");
 
             LaunchPlan plan = await Task.Run(() => _launchBuilder.Build(request));
 
@@ -970,11 +1231,11 @@ public partial class MainWindow : Window
 
             var (primaryExtract, mirrorExtract) = await Task.Run(() =>
             {
-                var primary = NativesExtractor.ExtractAllWithResult(plan.NativeJars, plan.NativesDirectory);
+                var primary = NativesExtractor.ExtractAllWithResult(plan.NativeJars, plan.NativesDirectory, plan.TargetArch);
                 NativesExtractResult? mirror = null;
                 if (!string.Equals(plan.NativeRuntimeDirectory, plan.NativesDirectory, StringComparison.OrdinalIgnoreCase))
                 {
-                    mirror = NativesExtractor.ExtractAllWithResult(plan.NativeJars, plan.NativeRuntimeDirectory);
+                    mirror = NativesExtractor.ExtractAllWithResult(plan.NativeJars, plan.NativeRuntimeDirectory, plan.TargetArch);
                 }
                 return (primary, mirror);
             });

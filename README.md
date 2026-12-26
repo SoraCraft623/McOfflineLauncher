@@ -11,12 +11,12 @@
   - **实时日志与控制台输入框**：可折叠实时日志面板支持异步 UTF-8/兼容编码输出、批量刷新、一键复制、`latest.log` 与最新崩溃报告定位；底部自带终端同款输入框（支持 `↑`/`↓` 历史记录、向运行中游戏写入 `stdin`，以及 `help` / `status` / `uptime` / `stop` / `restart` / `clear` 本地指令）。
   - 内置专属高清多分辨率程序图标。
 - **自动环境扫描与加速启动**
-  - **Java 扫描与自动选择**：自动搜索 `JAVA_HOME`、`PATH`、`Program Files`（Java / Eclipse Adoptium / Zulu / Microsoft）与 `.minecraft\runtime`，支持“随版本自动选择 Java”，也支持手动选择或浏览指定。
+  - **Java 扫描、自动选择与智能补齐**：自动搜索 `JAVA_HOME`、`PATH`、`Program Files`（Java / Eclipse Adoptium / Zulu / Microsoft）、`.minecraft\runtime` 与启动器同级 `runtime`，支持“随版本自动选择 Java”。本地已有兼容的 `>= 所需版本` Java 时直接静默使用；缺少合适版本或版本差距过大（如旧版需 Java 8 而本机仅有 Java 21）时，支持询问并从 **Eclipse Adoptium 官方 API** 一键下载 SHA-256 校验过的绿色便携版 **Java 8 / 11 / 17 / 21 / 25**（解压至 `runtime\` 目录，不写注册表）。
   - **版本与加载器识别**：按 `versions/<名>/<名>.json` 识别版本（兼容官方、Fabric、Forge、NeoForge、Quilt、PCL2 / HMCL `patches` 与 `inheritsFrom`），自动识别所需 Java 主版本、MC 版本号与加载器类型。
   - **`.natives.stamp` 原生库指纹缓存**：首次解压后记录源 `.jar` 指纹与每个 `.dll` 文件清单大小，二次启动零磁盘写入秒跳过重复解压；文件缺失、损坏或版本变动时自动重解。
 - **完整的本地启动参数解析**
   - 标准离线 UUID（UTF-8 `OfflinePlayer:<昵称>` MD5 + UUID v3 / RFC 4122 变体，严格按字节序转换）。
-  - 完整支持 `inheritsFrom` 递归合并（含循环与缺失父版本检测）、`rules` 条件求值、`libraries` 去重与 Maven 路径推导、x64 原生库（`natives`）安全解压（防路径穿越、防占用崩溃）、旧版 `virtual`/`map_to_resources` 资源处理。
+  - 完整支持 `inheritsFrom` 递归合并（含循环与缺失父版本检测）、`rules` 条件求值、`libraries` 去重与 Maven 路径推导、按所选 Java 架构（`x64` / `arm64`）匹配并安全解压原生库（`natives`）（防路径穿越、防占用崩溃）、旧版 `virtual`/`map_to_resources` 资源处理。
   - 使用 `ProcessStartInfo.ArgumentList` 安全传参，缺失核心 jar、库或资源索引时列出具体缺失文件并中止启动。
 - **在线资源聚合搜索与智能下载（可选 · 合规公共 API）**
   - **并发聚合秒开（Mod）**：同时并发请求 [Modrinth API v2](https://api.modrinth.com/v2) 与 [ModDex API v2](https://moddex.gg/api/v2)（均免 API Key），Modrinth 毫秒级先渲染，后台自动去重补充 CurseForge 源并标注来源徽章；切换分类瞬间清空防串台。
@@ -38,10 +38,10 @@
 
 ## 系统要求
 
-- **操作系统**：Windows 10（64 位，1607 及以上）或 Windows 11（64 位）
+- **操作系统**：Windows 10 / 11（**64 位 x64**）或 Windows 11（**ARM64 独立原生版**）
 - **运行环境**：
   - 使用发布的自包含单文件 `McOfflineLauncher.exe`：**无需安装 .NET 运行时**
-  - 需本机自行准备对应 Minecraft 版本的 **64 位 Java** 及完整的本地 `.minecraft` 文件
+  - 需本机自行准备完整的本地 `.minecraft` 文件；若缺少对应 Minecraft 版本的 Java，可直接在启动器内一键补齐绿色版 Java（8 / 11 / 17 / 21 / 25）
 
 ## 使用方法
 
@@ -63,7 +63,11 @@ McOfflineLauncher/
 
 ## 从源码构建与发布
 
-需要安装 **.NET 10 SDK**（Windows x64）：
+需要安装 **.NET 10 SDK**（Windows x64 / ARM64），可直接双击根目录脚本一键生成对应架构单文件：
+- `build-win-x64.bat`：生成 Windows x64 单文件 `.exe`
+- `build-win-arm64.bat`：生成 Windows ARM64 原生单文件 `.exe`
+
+或手动运行命令：
 
 ```powershell
 # 编译
@@ -72,12 +76,15 @@ dotnet build McOfflineLauncher\McOfflineLauncher.csproj
 # 运行单元测试
 dotnet test McOfflineLauncher.Tests\McOfflineLauncher.Tests.csproj
 
-# 发布自包含单文件 exe
+# 发布 Windows x64 自包含单文件 exe
 dotnet publish McOfflineLauncher\McOfflineLauncher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+
+# 发布 Windows ARM64 独立原生版单文件 exe
+dotnet publish McOfflineLauncher\McOfflineLauncher.csproj -c Release -r win-arm64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 ```
 
 ## 已知限制
 
-- 纯离线模式，不提供微软正版登录，也不自动下载缺失的游戏文件或 Java。
-- 仅支持 Windows x64（不支持 32 位 Windows、Win7/8 及 ARM64 原生库）。
+- 纯离线模式，不提供微软正版登录，也不自动下载缺失的 Minecraft 游戏本体或核心库文件（仅在用户确认后可选补齐开源 Eclipse Adoptium 绿色版 Java 与公开 Mod/资源/光影）。
+- 仅支持 Windows x64 与 Windows 11 ARM64（不支持 32 位 Windows 或 Win7/8；在 Windows ARM64 上运行较旧 MC 版本时，若无原生 ARM64 Java/LWJGL 原生库，可搭配 x64 Java 通过 Windows Prism 兼容层运行）。
 - 若 Windows 系统非 Unicode 区域为非中文代码页（如 `Cp1252`）且将游戏放在未开启 8.3 短文件名的分区，建议使用纯英文版本文件夹名或开启系统 UTF-8 区域支持。
