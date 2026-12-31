@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="McOfflineLauncher.Tests/McOfflineLauncher.Tests.csproj" />
   <Project Path="McOfflineLauncher/McOfflineLauncher.csproj" />
+  <Project Path="PixelSandbox2D/PixelSandbox2D.csproj" />
 </Solution>

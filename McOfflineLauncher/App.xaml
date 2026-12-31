@@ -1,8 +1,7 @@
 <Application x:Class="McOfflineLauncher.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             ThemeMode="Dark"
-             StartupUri="Views/MainWindow.xaml">
+             ThemeMode="Dark">
     <Application.Resources>
         <SolidColorBrush x:Key="AppBgBrush" Color="#121418"/>
         <SolidColorBrush x:Key="CardBgBrush" Color="#1B1E24"/>

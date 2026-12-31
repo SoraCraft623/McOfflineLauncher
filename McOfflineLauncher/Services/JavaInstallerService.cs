@@ -45,7 +45,7 @@ public sealed class JavaInstallerService : IDisposable
         else
         {
             _http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd("McOfflineLauncher/1.2.1 (https://github.com/SoraCraft623/McOfflineLauncher)");
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("McOfflineLauncher/1.3.0 (https://github.com/SoraCraft623/McOfflineLauncher)");
             _http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
             _ownsHttp = true;
         }

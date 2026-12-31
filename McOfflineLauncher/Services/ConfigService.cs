@@ -70,7 +70,23 @@ public sealed class ConfigService
         }
 
         config.CustomJvmArguments ??= string.Empty;
+        config.DirectConnectServer ??= string.Empty;
+        config.YggdrasilAuthlibInjectorPath ??= string.Empty;
         config.CustomJavaPaths ??= [];
+        config.IgnoredModUpdates ??= [];
+        config.RecentYggdrasilServers = PlayerHistoryHelper.Normalize(
+            config.RecentYggdrasilServers,
+            config.YggdrasilSession?.ApiUrl,
+            PlayerHistoryHelper.YggdrasilHistoryMaxCount,
+            ignoreCase: true);
+        config.RecentYggdrasilUsernames = PlayerHistoryHelper.Normalize(
+            config.RecentYggdrasilUsernames,
+            config.YggdrasilSession?.Username,
+            PlayerHistoryHelper.YggdrasilHistoryMaxCount,
+            ignoreCase: true);
+        config.VersionProfiles = config.VersionProfiles is null
+            ? new Dictionary<string, VersionProfileConfig>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, VersionProfileConfig>(config.VersionProfiles, StringComparer.OrdinalIgnoreCase);
         return config;
     }
 

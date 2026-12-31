@@ -21,5 +21,29 @@ public sealed class LauncherConfig
     public bool VersionIsolation { get; set; }
     public bool UseJavaw { get; set; } = true;
     public bool EnableFarLands { get; set; }
+    public string DirectConnectServer { get; set; } = string.Empty;
+    public bool RememberVersionSettings { get; set; }
+    public Dictionary<string, VersionProfileConfig> VersionProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool EnableYggdrasilAuth { get; set; }
+    public string YggdrasilAuthlibInjectorPath { get; set; } = string.Empty;
+    public YggdrasilSession? YggdrasilSession { get; set; }
+    public List<string> RecentYggdrasilServers { get; set; } = [];
+    public List<string> RecentYggdrasilUsernames { get; set; } = [];
     public List<string> IgnoredModUpdates { get; set; } = [];
+    public string? SandboxEggSave { get; set; }
+}
+
+public sealed class VersionProfileConfig
+{
+    public int MemoryMb { get; set; } = 2048;
+    public MemoryOptimizationMode MemoryOptimization { get; set; } = MemoryOptimizationMode.Auto;
+    public string CustomJvmArguments { get; set; } = string.Empty;
+    public bool UseCustomResolution { get; set; }
+    public int WindowWidth { get; set; } = 1280;
+    public int WindowHeight { get; set; } = 720;
+    public bool VersionIsolation { get; set; }
+    public bool EnableFarLands { get; set; }
+    public string DirectConnectServer { get; set; } = string.Empty;
+    public bool AutoSelectJava { get; set; } = true;
+    public string SelectedJavaPath { get; set; } = string.Empty;
 }

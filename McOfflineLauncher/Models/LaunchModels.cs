@@ -16,8 +16,16 @@ public sealed class LaunchRequest
     public bool VersionIsolation { get; set; }
     public bool DemoMode { get; set; }
     public bool EnableFarLands { get; set; }
+    public string DirectConnectServer { get; set; } = string.Empty;
+    public bool UseYggdrasilAuth { get; set; }
+    public string YggdrasilApiUrl { get; set; } = string.Empty;
+    public string YggdrasilAuthlibInjectorPath { get; set; } = string.Empty;
+    public string YggdrasilPrefetchedMetaBase64 { get; set; } = string.Empty;
+    public string AuthAccessToken { get; set; } = string.Empty;
+    public string AuthUuidOverride { get; set; } = string.Empty;
+    public string AuthUserTypeOverride { get; set; } = string.Empty;
     public string LauncherName { get; set; } = "McOfflineLauncher";
-    public string LauncherVersion { get; set; } = "1.0.0";
+    public string LauncherVersion { get; set; } = "1.3.0";
 }
 
 public sealed class NativeLibraryItem

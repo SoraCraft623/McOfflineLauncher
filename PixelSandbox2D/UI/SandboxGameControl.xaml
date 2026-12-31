@@ -1,0 +1,488 @@
+<UserControl x:Class="PixelSandbox2D.UI.SandboxGameControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PixelSandbox2D.UI"
+             Focusable="True"
+             FocusVisualStyle="{x:Null}"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             InputMethod.IsInputMethodEnabled="False"
+             InputMethod.PreferredImeState="Off"
+             Background="#101520"
+             ClipToBounds="True"
+             MinWidth="600"
+             MinHeight="380">
+    <UserControl.Resources>
+        <Style x:Key="HudActionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#B8161B26" />
+            <Setter Property="Foreground" Value="#F2F6FC" />
+            <Setter Property="BorderBrush" Value="#70FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="9,5" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#DC2B3850" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#FFD656" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#F01D2638" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="MenuModalButtonStyle" TargetType="Button" BasedOn="{StaticResource HudActionButtonStyle}">
+            <Setter Property="Margin" Value="0,6,0,0" />
+            <Setter Property="Padding" Value="16,9" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <!-- 主渲染画布 -->
+        <local:GameViewportCanvas x:Name="ViewportCanvas" />
+
+        <!-- 右上角内置快捷工具栏 -->
+        <StackPanel x:Name="ToolbarPanel"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,12,12,0">
+            <Button x:Name="BackpackButton" Content="背包·合成 (E)" Style="{StaticResource HudActionButtonStyle}" Click="OnToggleBackpackClick" />
+            <Button x:Name="PauseButton" Content="暂停" Style="{StaticResource HudActionButtonStyle}" Click="OnPauseClick" />
+            <Button Content="新建" Style="{StaticResource HudActionButtonStyle}" Click="OnNewWorldClick" />
+            <Button Content="保存" Style="{StaticResource HudActionButtonStyle}" Click="OnSaveWorldClick" />
+            <Button Content="加载" Style="{StaticResource HudActionButtonStyle}" Click="OnLoadWorldClick" />
+            <Button Content="重开" Style="{StaticResource HudActionButtonStyle}" Click="OnRestartClick" />
+        </StackPanel>
+
+        <!-- 背包与工作台/熔炉合成面板（按 E 或右键工作台/熔炉打开） -->
+        <Border x:Name="InventoryOverlay"
+                Background="#A6080C14"
+                Visibility="Collapsed">
+            <Border MaxWidth="820"
+                    MaxHeight="510"
+                    Margin="24"
+                    Padding="18,16"
+                    CornerRadius="8"
+                    Background="#F2171E2C"
+                    BorderBrush="#96FFFFFF"
+                    BorderThickness="1"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.15*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="1*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 顶栏标题与工作站状态 -->
+                    <DockPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,0,0,12">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="生存背包与合成工作站"
+                                       Foreground="#FFFFFF"
+                                       FontSize="16"
+                                       FontWeight="Bold"
+                                       VerticalAlignment="Center" />
+                            <TextBlock x:Name="StationStatusText"
+                                       Text="随身合成 ✓ | 工作台 未靠近 | 熔炉 未靠近"
+                                       Foreground="#B8C8E0"
+                                       FontSize="11.5"
+                                       Margin="14,2,0,0"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button Content="关闭 (E)"
+                                DockPanel.Dock="Right"
+                                HorizontalAlignment="Right"
+                                Style="{StaticResource HudActionButtonStyle}"
+                                Click="OnCloseBackpackClick" />
+                    </DockPanel>
+
+                    <!-- 左侧：36 格背包 + 快捷栏 -->
+                    <Border Grid.Row="1" Grid.Column="0"
+                            Background="#A0101622"
+                            BorderBrush="#45FFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0"
+                                       Text="背包栏（点击两个格子可交换或合并物品）"
+                                       Foreground="#D0DCED"
+                                       FontSize="11.5"
+                                       Margin="0,0,0,6" />
+
+                            <UniformGrid x:Name="BackpackSlotsGrid"
+                                         Grid.Row="1"
+                                         Columns="9"
+                                         Rows="3" />
+
+                            <TextBlock Grid.Row="2"
+                                       Text="快捷栏（对应数字键 1 ~ 9）"
+                                       Foreground="#FFD656"
+                                       FontSize="11.5"
+                                       Margin="0,12,0,6" />
+
+                            <UniformGrid x:Name="HotbarSlotsGrid"
+                                         Grid.Row="3"
+                                         Columns="9"
+                                         Rows="1" />
+
+                            <DockPanel Grid.Row="4" Margin="0,12,0,0" VerticalAlignment="Bottom">
+                                <TextBlock x:Name="SelectedSlotInfoText"
+                                           Text="提示：点击格子可选中并移动物品；右键工作台或熔炉可解锁高级配方。"
+                                           Foreground="#A8B8D0"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center" />
+                                <Button x:Name="EatSelectedButton"
+                                        Content="食用"
+                                        DockPanel.Dock="Right"
+                                        Visibility="Collapsed"
+                                        Style="{StaticResource HudActionButtonStyle}"
+                                        Click="OnEatSelectedFromBackpackClick" />
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- 右侧：合成表 或 箱子储物/奖励面板 -->
+                    <Border Grid.Row="1" Grid.Column="2"
+                            Background="#A0101622"
+                            BorderBrush="#45FFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10">
+                        <Grid>
+                            <!-- 真实 2×2 背包 / 3×3 工作台合成网格 + 配方书 -->
+                            <Grid x:Name="CraftingSidePanel">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                                    <TextBlock x:Name="CraftingGridTitleText"
+                                               Text="2×2 背包合成格"
+                                               Foreground="#FFD656"
+                                               FontSize="12.5"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center" />
+                                    <Button Content="清空退回"
+                                            DockPanel.Dock="Right"
+                                            HorizontalAlignment="Right"
+                                            Padding="7,3"
+                                            Style="{StaticResource HudActionButtonStyle}"
+                                            Click="OnClearCraftingGridClick" />
+                                </DockPanel>
+
+                                <!-- 交互式 2×2 或 3×3 网格 + 成品槽 -->
+                                <Border Grid.Row="1"
+                                        Background="#88141C2B"
+                                        BorderBrush="#55FFFFFF"
+                                        BorderThickness="1"
+                                        CornerRadius="5"
+                                        Padding="8"
+                                        Margin="0,0,0,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <UniformGrid x:Name="CraftingInputGrid"
+                                                     Grid.Column="0"
+                                                     Columns="2"
+                                                     Rows="2"
+                                                     HorizontalAlignment="Left"
+                                                     VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Column="1"
+                                                   Text="➔"
+                                                   Foreground="#FFD656"
+                                                   FontSize="20"
+                                                   FontWeight="Bold"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                            <TextBlock Text="成品（点击合成）" Foreground="#C8D8EE" FontSize="10" HorizontalAlignment="Center" Margin="0,0,0,3" />
+                                            <Button x:Name="CraftingOutputBtn"
+                                                    Width="72"
+                                                    Height="54"
+                                                    Focusable="False"
+                                                    Cursor="Hand"
+                                                    Style="{StaticResource HudActionButtonStyle}"
+                                                    Click="OnCraftingOutputClick"
+                                                    Content="无匹配" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Grid.Row="2" Margin="0,0,0,6">
+                                    <DockPanel Margin="0,0,0,4">
+                                        <TextBlock Text="配方书（点击自动摆入网格）"
+                                                   Foreground="#FFFFFF"
+                                                   FontSize="11.5"
+                                                   FontWeight="Bold"
+                                                   VerticalAlignment="Center" />
+                                        <CheckBox x:Name="OnlyCraftableCheckBox"
+                                                  Content="仅可合成"
+                                                  Foreground="#C5D4EA"
+                                                  FontSize="10.5"
+                                                  HorizontalAlignment="Right"
+                                                  DockPanel.Dock="Right"
+                                                  VerticalAlignment="Center"
+                                                  Focusable="False"
+                                                  Checked="OnRecipeFilterChanged"
+                                                  Unchecked="OnRecipeFilterChanged" />
+                                    </DockPanel>
+                                    <WrapPanel>
+                                        <Button x:Name="CatRecommendedBtn" Content="★推荐" Tag="Recommended" Padding="6,2" Margin="0,0,3,3" Style="{StaticResource HudActionButtonStyle}" Click="OnRecipeCategoryClick" />
+                                        <Button x:Name="CatAllBtn" Content="全部" Tag="All" Padding="6,2" Margin="0,0,3,3" Style="{StaticResource HudActionButtonStyle}" Click="OnRecipeCategoryClick" />
+                                        <Button x:Name="CatToolsBtn" Content="工具" Tag="Tools" Padding="6,2" Margin="0,0,3,3" Style="{StaticResource HudActionButtonStyle}" Click="OnRecipeCategoryClick" />
+                                        <Button x:Name="CatBuildingBtn" Content="建筑" Tag="Building" Padding="6,2" Margin="0,0,3,3" Style="{StaticResource HudActionButtonStyle}" Click="OnRecipeCategoryClick" />
+                                        <Button x:Name="CatFarmingBtn" Content="农业" Tag="Farming" Padding="6,2" Margin="0,0,3,3" Style="{StaticResource HudActionButtonStyle}" Click="OnRecipeCategoryClick" />
+                                        <Button x:Name="CatCircuitBtn" Content="赤晶" Tag="Circuit" Padding="6,2" Margin="0,0,0,3" Style="{StaticResource HudActionButtonStyle}" Click="OnRecipeCategoryClick" />
+                                    </WrapPanel>
+                                </StackPanel>
+
+                                <ScrollViewer Grid.Row="3"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel x:Name="RecipeListPanel" />
+                                </ScrollViewer>
+                            </Grid>
+
+                            <!-- 真实烧制熔炉面板（右键熔炉时显示） -->
+                            <Grid x:Name="FurnaceSidePanel" Visibility="Collapsed">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                                    <TextBlock x:Name="FurnaceStatusTitle"
+                                               Text="熔炉烧制（熄灭）"
+                                               Foreground="#FFAE42"
+                                               FontSize="13.5"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center" />
+                                    <Button Content="一键装料"
+                                            DockPanel.Dock="Right"
+                                            HorizontalAlignment="Right"
+                                            Style="{StaticResource HudActionButtonStyle}"
+                                            Click="OnFurnaceAutoLoadClick" />
+                                </DockPanel>
+
+                                <Grid Grid.Row="1" Margin="0,4,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="10" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <StackPanel Grid.Row="0" Grid.Column="0" HorizontalAlignment="Center">
+                                        <TextBlock Text="原料" Foreground="#C6D6EC" FontSize="10.5" HorizontalAlignment="Center" Margin="0,0,0,3" />
+                                        <Button x:Name="FurnaceInputBtn" Width="68" Height="56" Focusable="False" Cursor="Hand" Style="{StaticResource HudActionButtonStyle}" Click="OnFurnaceInputClick" Content="空" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" Margin="10,12,10,0">
+                                        <TextBlock x:Name="FurnaceSmeltLabel" Text="烧制进度 0%" Foreground="#D4E2F4" FontSize="10.5" HorizontalAlignment="Center" Margin="0,0,0,4" />
+                                        <Border Height="10" CornerRadius="4" Background="#323A4A" BorderBrush="#66FFFFFF" BorderThickness="1">
+                                            <Border x:Name="FurnaceSmeltBar" HorizontalAlignment="Left" Width="0" CornerRadius="3" Background="#66E088" />
+                                        </Border>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="0" Grid.Column="2" HorizontalAlignment="Center">
+                                        <TextBlock Text="成品" Foreground="#FFD656" FontSize="10.5" HorizontalAlignment="Center" Margin="0,0,0,3" />
+                                        <Button x:Name="FurnaceOutputBtn" Width="68" Height="56" Focusable="False" Cursor="Hand" Style="{StaticResource HudActionButtonStyle}" Click="OnFurnaceOutputClick" Content="空" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="2" Grid.Column="0" HorizontalAlignment="Center">
+                                        <TextBlock Text="燃料" Foreground="#FFAE42" FontSize="10.5" HorizontalAlignment="Center" Margin="0,0,0,3" />
+                                        <Button x:Name="FurnaceFuelBtn" Width="68" Height="56" Focusable="False" Cursor="Hand" Style="{StaticResource HudActionButtonStyle}" Click="OnFurnaceFuelClick" Content="空" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" VerticalAlignment="Center" Margin="10,12,4,0">
+                                        <TextBlock x:Name="FurnaceBurnLabel" Text="火焰余量：未点火" Foreground="#FFB86C" FontSize="10.5" Margin="0,0,0,4" />
+                                        <Border Height="10" CornerRadius="4" Background="#323A4A" BorderBrush="#66FFFFFF" BorderThickness="1">
+                                            <Border x:Name="FurnaceBurnBar" HorizontalAlignment="Left" Width="0" CornerRadius="3" Background="#FF8826" />
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Grid.Row="2" Background="#80182234" CornerRadius="5" Padding="8,6" Margin="0,2,0,8">
+                                    <TextBlock Text="可烧制：粗铁→铁锭 | 粗金→金锭 | 生肉→熟肉 | 圆石→石头 | 原木→煤炭 | 沙子→砂岩&#x0a;燃料：煤炭(40s) | 原木(14s) | 木板(12s) | 木棍(6s)"
+                                               Foreground="#C5D5EC"
+                                               FontSize="10.5"
+                                               TextWrapping="Wrap" />
+                                </Border>
+
+                                <TextBlock Grid.Row="3"
+                                           Text="操作：点击左侧背包中的矿石/生肉/燃料即可自动投入对应槽位；点击上方槽位可取出物品。关闭界面后熔炉仍会在世界中继续燃烧发亮！"
+                                           Foreground="#9EB2CE"
+                                           FontSize="10.5"
+                                           TextWrapping="Wrap" />
+                            </Grid>
+
+                            <!-- 箱子奖励/储物面板（右键箱子时显示） -->
+                            <Grid x:Name="ChestSidePanel" Visibility="Collapsed">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                                    <TextBlock x:Name="ChestTitleText"
+                                               Text="宝箱"
+                                               Foreground="#FFD656"
+                                               FontSize="13.5"
+                                               FontWeight="Bold"
+                                               VerticalAlignment="Center" />
+                                    <Button Content="全部拿走"
+                                            DockPanel.Dock="Right"
+                                            HorizontalAlignment="Right"
+                                            Style="{StaticResource HudActionButtonStyle}"
+                                            Click="OnTakeAllChestClick" />
+                                </DockPanel>
+
+                                <UniformGrid x:Name="ChestSlotsGrid"
+                                             Grid.Row="1"
+                                             Columns="6"
+                                             Rows="3" />
+
+                                <TextBlock Grid.Row="2"
+                                           Text="操作说明：点击箱子内物品可直接收入背包；点击左侧背包/快捷栏物品可存入箱子；也可点右上角“全部拿走”一键收纳！"
+                                           Foreground="#B5C6E0"
+                                           FontSize="11"
+                                           Margin="0,12,0,0"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Top" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock x:Name="CraftingAdviceText"
+                               Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3"
+                               Text="生存指南：徒手撸树或去木屋开宝箱 → 工作台做工具 → 右键熔炉点火烧铁/烤肉 → 开垦农田与搭建赤晶电路！"
+                               Foreground="#A8C4E0"
+                               FontSize="11"
+                               Margin="0,10,0,0"
+                               TextWrapping="Wrap" />
+                </Grid>
+            </Border>
+        </Border>
+
+        <!-- 暂停 / 游戏结束 居中浮层 -->
+        <Border x:Name="OverlayMask"
+                Background="#96080C14"
+                Visibility="Collapsed">
+            <Border Width="304"
+                    Padding="22,20,22,14"
+                    CornerRadius="8"
+                    Background="#E8181F2D"
+                    BorderBrush="#88FFFFFF"
+                    BorderThickness="1"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel>
+                    <TextBlock x:Name="OverlayTitleText"
+                               Text="游戏已暂停"
+                               Foreground="#FFFFFF"
+                               FontSize="20"
+                               FontWeight="Bold"
+                               HorizontalAlignment="Center" />
+                    <TextBlock x:Name="OverlaySubtitleText"
+                               Text="按 Esc 或点击下方按钮继续探索"
+                               Foreground="#C5D0E3"
+                               FontSize="12"
+                               Margin="0,6,0,14"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap" />
+
+                    <Button x:Name="OverlayPrimaryButton"
+                            Content="继续游戏"
+                            Style="{StaticResource MenuModalButtonStyle}"
+                            Click="OnOverlayPrimaryClick" />
+                    <Button x:Name="AutoJumpToggleButton"
+                            Content="自动跳跃：开"
+                            Style="{StaticResource MenuModalButtonStyle}"
+                            Click="OnToggleAutoJumpClick" />
+                    <Button Content="重新开始当前世界"
+                            Style="{StaticResource MenuModalButtonStyle}"
+                            Click="OnRestartClick" />
+                    <Button Content="新建随机世界"
+                            Style="{StaticResource MenuModalButtonStyle}"
+                            Click="OnNewWorldClick" />
+                    <Button Content="保存世界 (JSON)"
+                            Style="{StaticResource MenuModalButtonStyle}"
+                            Click="OnSaveWorldClick" />
+                    <Button Content="加载世界 (JSON)"
+                            Style="{StaticResource MenuModalButtonStyle}"
+                            Click="OnLoadWorldClick" />
+                    <Button x:Name="OverlayExitButton"
+                            Content="退出游戏"
+                            BorderBrush="#96FF7878"
+                            Style="{StaticResource MenuModalButtonStyle}"
+                            Click="OnExitGameClick" />
+
+                    <TextBlock x:Name="DisclaimerText"
+                               Text="独立原创彩蛋，与 Mojang Studios 及 Microsoft 无关"
+                               Foreground="#88C5D0E3"
+                               FontSize="10"
+                               Margin="0,12,0,0"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </Border>
+    </Grid>
+</UserControl>

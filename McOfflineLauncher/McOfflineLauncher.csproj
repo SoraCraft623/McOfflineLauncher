@@ -9,10 +9,14 @@
     <UseWindowsForms>false</UseWindowsForms>
     <AssemblyName>McOfflineLauncher</AssemblyName>
     <RootNamespace>McOfflineLauncher</RootNamespace>
-    <Version>1.2.1</Version>
+    <Version>1.3.0</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PixelSandbox2D\PixelSandbox2D.csproj" />
+  </ItemGroup>
 
   <ItemGroup>
     <Using Include="System.IO" />

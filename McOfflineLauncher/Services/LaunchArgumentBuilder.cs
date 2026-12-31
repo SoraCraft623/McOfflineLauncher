@@ -60,6 +60,20 @@ public sealed partial class LaunchArgumentBuilder
             throw new VersionResolutionException($"版本“{request.VersionName}”缺少 mainClass 配置。");
         }
 
+        bool useYggdrasil = request.UseYggdrasilAuth &&
+                            !string.IsNullOrWhiteSpace(request.YggdrasilApiUrl) &&
+                            !string.IsNullOrWhiteSpace(request.YggdrasilAuthlibInjectorPath) &&
+                            !string.IsNullOrWhiteSpace(request.AuthAccessToken) &&
+                            !string.IsNullOrWhiteSpace(request.AuthUuidOverride);
+
+        string effectiveUuid = useYggdrasil
+            ? request.AuthUuidOverride.Trim().Replace("-", string.Empty)
+            : OfflineUuidGenerator.Generate(request.PlayerName.Trim());
+        string effectiveAccessToken = useYggdrasil ? request.AuthAccessToken.Trim() : "0";
+        string effectiveUserType = useYggdrasil
+            ? (string.IsNullOrWhiteSpace(request.AuthUserTypeOverride) ? "mojang" : request.AuthUserTypeOverride.Trim())
+            : "legacy";
+
         var plan = new LaunchPlan
         {
             ExecutablePath = exePath,
@@ -68,10 +82,15 @@ public sealed partial class LaunchArgumentBuilder
             NativesDirectory = nativesDir,
             NativeRuntimeDirectory = nativeRuntimeDir,
             MainClass = resolved.MainClass,
-            OfflineUuid = OfflineUuidGenerator.Generate(request.PlayerName.Trim()),
+            OfflineUuid = effectiveUuid,
             RequiredJavaMajor = resolved.RequiredJavaMajor,
             TargetArch = osContext.Arch
         };
+
+        if (useYggdrasil && !File.Exists(request.YggdrasilAuthlibInjectorPath))
+        {
+            plan.MissingFiles.Add(request.YggdrasilAuthlibInjectorPath);
+        }
 
         // 1. Resolve libraries (with parent -> child dedup & x64 natives handling)
         var libsResult = LibraryResolver.Resolve(resolved.Libraries, librariesDir, osContext);
@@ -121,11 +140,11 @@ public sealed partial class LaunchArgumentBuilder
         {
             ["auth_player_name"] = request.PlayerName.Trim(),
             ["auth_uuid"] = plan.OfflineUuid,
-            ["auth_access_token"] = "0",
-            ["auth_session"] = "0",
+            ["auth_access_token"] = effectiveAccessToken,
+            ["auth_session"] = effectiveAccessToken,
             ["auth_xuid"] = "0",
             ["clientid"] = "0",
-            ["user_type"] = "legacy",
+            ["user_type"] = effectiveUserType,
             ["user_properties"] = "{}",
             ["version_name"] = request.VersionName,
             ["version_type"] = string.IsNullOrWhiteSpace(resolved.Type) ? "release" : resolved.Type,
@@ -170,6 +189,17 @@ public sealed partial class LaunchArgumentBuilder
         if (!string.IsNullOrWhiteSpace(request.CustomJvmArguments))
         {
             jvmArgs.AddRange(SplitCommandLineArgs(request.CustomJvmArguments));
+        }
+
+        if (useYggdrasil)
+        {
+            string safeInjectorPath = WindowsPathHelper.ToJavaSafeFilePath(request.YggdrasilAuthlibInjectorPath, plan.Warnings);
+            jvmArgs.Add($"-javaagent:{safeInjectorPath}={request.YggdrasilApiUrl.Trim()}");
+            jvmArgs.Add("-Dauthlibinjector.side=client");
+            if (!string.IsNullOrWhiteSpace(request.YggdrasilPrefetchedMetaBase64))
+            {
+                jvmArgs.Add($"-Dauthlibinjector.yggdrasil.prefetched={request.YggdrasilPrefetchedMetaBase64.Trim()}");
+            }
         }
 
         if (request.EnableFarLands)
@@ -262,7 +292,124 @@ public sealed partial class LaunchArgumentBuilder
             plan.Arguments.Add("--demo");
         }
 
+        if (!string.IsNullOrWhiteSpace(request.DirectConnectServer))
+        {
+            AppendDirectConnectArguments(plan.Arguments, rawGameArgs, resolved, request.DirectConnectServer);
+        }
+
         return plan;
+    }
+
+    internal static (string Host, int? Port) ParseServerAddress(string raw)
+    {
+        string trimmed = (raw ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return (string.Empty, null);
+        }
+
+        // Handle bracketed IPv6 e.g. [::1]:25565 or [::1]
+        if (trimmed.StartsWith('['))
+        {
+            int close = trimmed.IndexOf(']');
+            if (close > 1)
+            {
+                string ipv6Host = trimmed[1..close];
+                if (close + 1 < trimmed.Length && trimmed[close + 1] == ':' &&
+                    int.TryParse(trimmed[(close + 2)..], out int ipv6Port) &&
+                    ipv6Port is > 0 and <= 65535)
+                {
+                    return (ipv6Host, ipv6Port);
+                }
+                return (ipv6Host, null);
+            }
+        }
+
+        int lastColon = trimmed.LastIndexOf(':');
+        if (lastColon > 0 && trimmed.IndexOf(':') == lastColon &&
+            int.TryParse(trimmed[(lastColon + 1)..], out int port) &&
+            port is > 0 and <= 65535)
+        {
+            return (trimmed[..lastColon].Trim(), port);
+        }
+
+        return (trimmed, null);
+    }
+
+    internal static bool SupportsQuickPlayMultiplayer(ResolvedVersion resolved)
+    {
+        // Check version JSON game arguments for explicit Mojang quickPlayMultiplayer declaration
+        foreach (var elem in resolved.GameArguments)
+        {
+            if (elem.ValueKind == JsonValueKind.Object &&
+                elem.ToString().Contains("quickPlayMultiplayer", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        // Fallback: parse MC version (1.20+ and 26.x+ use --quickPlayMultiplayer; 1.7-1.19.4 use --server / --port)
+        string candidate = !string.IsNullOrWhiteSpace(resolved.DetectedGameVersion)
+            ? resolved.DetectedGameVersion
+            : resolved.VersionName;
+        var m = System.Text.RegularExpressions.Regex.Match(candidate, @"\b(\d+)\.(\d+)(?:\.(\d+))?\b");
+        if (m.Success &&
+            int.TryParse(m.Groups[1].Value, out int major) &&
+            int.TryParse(m.Groups[2].Value, out int minor))
+        {
+            if (major >= 2)
+            {
+                return true; // e.g. 26.1 / 26.3
+            }
+
+            if (major == 1)
+            {
+                return minor >= 20;
+            }
+        }
+
+        // Java 21+ releases are always MC 1.20.5+
+        return resolved.RequiredJavaMajor >= 21;
+    }
+
+    private static void AppendDirectConnectArguments(
+        List<string> finalArguments,
+        List<string> rawGameArgs,
+        ResolvedVersion resolved,
+        string rawServer)
+    {
+        var (host, port) = ParseServerAddress(rawServer);
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return;
+        }
+
+        bool alreadyHasServer = rawGameArgs.Any(a =>
+            a.Equals("--quickPlayMultiplayer", StringComparison.OrdinalIgnoreCase) ||
+            a.Equals("--server", StringComparison.OrdinalIgnoreCase));
+        if (alreadyHasServer)
+        {
+            return;
+        }
+
+        if (SupportsQuickPlayMultiplayer(resolved))
+        {
+            string formatted = host.Contains(':') && !host.StartsWith('[')
+                ? (port.HasValue ? $"[{host}]:{port.Value}" : $"[{host}]")
+                : (port.HasValue ? $"{host}:{port.Value}" : host);
+            finalArguments.Add("--quickPlayMultiplayer");
+            finalArguments.Add(formatted);
+        }
+        else
+        {
+            finalArguments.Add("--server");
+            finalArguments.Add(host);
+            if (port.HasValue)
+            {
+                finalArguments.Add("--port");
+                finalArguments.Add(port.Value.ToString());
+            }
+        }
     }
 
     /// <summary>
